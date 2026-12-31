@@ -119,9 +119,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const maybeMulter = createReplayUpload(maxUploadBytes);
-  const strategies = new StrategyStore(options.strategyDbPath ?? process.env.WITHIN_REASON_STRATEGY_DB_PATH ??
-    (process.env.VITEST ? ':memory:' : path.join(path.dirname(matchArchiveService.archiveDir), 'strategies.sqlite')));
-  registerStrategyRoutes(app, strategies, credentials, mapMetadata);
+  const strategyPath = options.strategyDbPath ?? process.env.WITHIN_REASON_STRATEGY_DB_PATH ??
+    (process.env.VITEST ? ':memory:' : path.join(path.dirname(matchArchiveService.archiveDir), 'strategies.sqlite'));
+  const strategies = new StrategyStore(strategyPath);
+  const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
+    now, serverPool, strategyPath, maintenance: maintenance.locked,
+    busy: () => roomManager.getAdminRoomSnapshots().some(room =>
+      room.connectedCount > 0 || !!matchController.getRuntimeInfo?.(room.roomId)),
+  });
   const close = startServerLifecycle({
     strategies,
     mutatorService,
@@ -266,6 +271,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     mapMetadata,
   });
   registerAdminRoutes(app, {
+    replayAnalysis,
     metrics,
     maintenance: maintenance.control,
     adminToken,

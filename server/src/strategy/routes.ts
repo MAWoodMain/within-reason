@@ -7,6 +7,7 @@ import { timingSafeEqualStrings } from '../rooms/roomManager.js';
 import type { MapMetadataResolver } from '../analyzer/mapMetadata.js';
 import { timeline } from './timeline.js';
 import { analyzePadl, AnalysisError } from './analyze.js';
+import { replayService, type ServiceEnvironment } from './service.js';
 import { StrategyStore, StrategyStoreError } from './store.js';
 
 function authorize(secret: string): RequestHandler {
@@ -39,12 +40,13 @@ function filters(req: Request, paged = true): StrategyQuery {
 
 // Decode bounded chunks, including concatenated gzip members from the study.
 // Never persist the source stream, scripts, command payloads or chat.
-async function* lines(req: Request): AsyncGenerator<string> {
+async function* lines(req: Request, worker = false): AsyncGenerator<string> {
   const encoding = req.get('content-encoding') ?? 'identity';
-  if (!req.is('application/x-ndjson') || !['gzip', 'identity'].includes(encoding)) {
+  if (worker ? !req.is('application/octet-stream') || encoding !== 'gzip'
+    : !req.is('application/x-ndjson') || !['gzip', 'identity'].includes(encoding)) {
     throw new StrategyStoreError(415, 'Expected plain or gzipped PADL JSONL.');
   }
-  const maxBytes = 256 * 1024 * 1024;
+  const maxBytes = (worker ? 17 : 256) * 1024 * 1024;
   async function* bytes() {
     let wire = 0;
     for await (const chunk of req.iterator({ destroyOnReturn: false })) {
@@ -88,7 +90,7 @@ function found(res: Response, value: unknown) {
 }
 
 export function registerStrategyRoutes(app: express.Express, store: StrategyStore,
-  credentials: { strategyToken: string; replayImportToken: string }, mapMetadata: MapMetadataResolver) {
+  credentials: { strategyToken: string; replayImportToken: string }, mapMetadata: MapMetadataResolver, env: ServiceEnvironment) {
   const router = express.Router();
   const agent = authorize(credentials.strategyToken);
   let importing = false;
@@ -148,7 +150,19 @@ export function registerStrategyRoutes(app: express.Express, store: StrategyStor
     res.type('application/x-ndjson');
     await pipeline(Readable.from(records()), res);
   });
-  router.post('/import', authorize(credentials.replayImportToken), async (req, res) => {
+  const service = replayService(store, env, !!credentials.replayImportToken);
+  const importer = authorize(credentials.replayImportToken);
+  router.use('/worker', importer, service.worker);
+  router.post('/worker/import', async (req, res) => {
+    if (importing) throw new StrategyStoreError(409, 'Another replay import is active.');
+    importing = true;
+    try {
+      res.json(await service.importOne(req.get('X-Replay-Lease') ?? '', lines(req, true), req));
+    } finally {
+      importing = false;
+    }
+  });
+  router.post('/import', importer, async (req, res) => {
     if (importing) throw new StrategyStoreError(409, 'Another replay import is active.');
     importing = true;
     try {
@@ -170,4 +184,5 @@ export function registerStrategyRoutes(app: express.Express, store: StrategyStor
     else res.status(500).json({ message: 'Strategy library operation failed.' });
   }) satisfies express.ErrorRequestHandler);
   app.use('/api/strategy-library', router);
+  return service.admin;
 }

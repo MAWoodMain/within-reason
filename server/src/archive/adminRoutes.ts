@@ -74,6 +74,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 ]);
 
 export interface AdminRoutesDeps {
+  replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   maintenance: import('express').RequestHandler;
   adminToken: string;
@@ -931,6 +932,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  if (deps.replayAnalysis) adminRouter.use('/replay-analysis', deps.replayAnalysis);
   const checkVersion = createVersionCheck();
   adminRouter.get('/version', async (_req, res) => {
     res.set('Cache-Control', 'no-store').json(await checkVersion());

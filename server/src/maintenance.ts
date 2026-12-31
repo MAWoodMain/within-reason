@@ -19,6 +19,9 @@ export function maintenanceGate(now: () => number, busy: (since: number, require
       });
       return;
     }
+    // Worker polls must respect a lock, but never perpetually reset the updater's
+    // quiet period. Count active uploads as writes until their responses close.
+    if (req.path.startsWith('/api/strategy-library/worker/') && !req.path.endsWith('/import')) return next();
     if (req.path.startsWith('/api/')) {
       writes++;
       res.once('close', () => {

@@ -120,7 +120,7 @@ function publicSeat(p: StrategySeat): StrategySeat {
 }
 
 export class StrategyStore {
-  private readonly db;
+  readonly db;
 
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 });

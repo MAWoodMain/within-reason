@@ -10,3 +10,4 @@ export * from './contracts/protocol.js';
 export * from './contracts/replay.js';
 export * from './contracts/units.js';
 export * from './contracts/strategy.js';
+export * from './contracts/replayService.js';

@@ -1,0 +1,54 @@
+// Private worker protocol and administrator views. Times are Unix milliseconds.
+export interface ReplaySettings {
+  enabled: boolean;
+  minRating: number;
+  intervalMinutes: number;
+  dailyLimit: number;
+}
+export interface ReplayCandidate {
+  id: string;
+  playerKey: string;
+  map: string;
+  build: string;
+  duration: number;
+  rating: number;
+  uncertainty: number;
+}
+export interface ReplayDiscovery {
+  candidates: ReplayCandidate[];
+  quarantine: Record<string, number>;
+  reviews: { map: string; build: string; count: number }[];
+}
+export interface ReplayJob {
+  id: string;
+  kind: 'discover' | 'observe';
+  lease: string;
+  minRating: number;
+}
+export interface ReplayQueueStatus {
+  settings: ReplaySettings;
+  lastSeen: number | null;
+  lastScan: number | null;
+  nextScan: number | null;
+  storageBytes: number | null;
+  active: {kind: ReplayJob['kind']; map: string | null; started: number} | null;
+  queued: number;
+  retrying: number;
+  importedToday: number;
+  imported24h: number;
+  failed24h: number;
+  quarantine: ReplayDiscovery['quarantine'];
+  reviews: ReplayDiscovery['reviews'];
+  upcoming: {map: string; rating: number; uncertainty: number}[];
+  recent: {time: number; kind: string; map: string | null; reason: string}[];
+}
+export interface ReplayServiceStatus extends ReplayQueueStatus {
+  now: number;
+  blocked: 'unconfigured' | 'disabled' | 'live' | 'cooldown' | 'maintenance' | 'capacity' | null;
+  library: {
+    games: number;
+    bytes: number;
+    maps: {map: string; games: number}[];
+    ratings: {label: string; games: number}[];
+  };
+}

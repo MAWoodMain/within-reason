@@ -139,6 +139,10 @@ export class ServerPool {
   private readonly basePort: number;
   private readonly maxGameServers: number;
   private readonly maxPort: number;
+  // Even a short-lived reservation between two worker polls invalidates its lease.
+  private starts = 0;
+  get reservationGeneration() { return this.starts; }
+
   private readonly byAttemptId = new Map<string, InternalReservation>();
   private readonly byRoomId = new Map<string, InternalReservation>();
   private readonly byPort = new Map<number, InternalReservation>();
@@ -185,6 +189,7 @@ export class ServerPool {
       release,
     };
 
+    this.starts++;
     this.byAttemptId.set(attemptId, record);
     this.byRoomId.set(roomId, record);
     this.byPort.set(chosenPort, record);
