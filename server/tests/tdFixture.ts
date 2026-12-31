@@ -49,11 +49,20 @@ export function readTdTable<T>(script: string): T {
 // Drive the shipped gadget through its real queue, kill callbacks and rewards.
 // Manual prep excludes the early-send bonus. Fast-forward between batches.
 export const tdWaves = tdVfs + `
+  local rules, leak = {}, false
   local frame, metal, created, hp = 0, 0, 0, 0
   gadget, gadgetHandler, UnitDefNames = {}, { IsSyncedCode = function() return true end }, {}
   Spring = {
     GetModOptions = function() return {td_mode="1", td_prep_mode="manual"} end,
     GetGameFrame = function() return frame end,
+    SetGameRulesParam = function(key, value) rules[key] = value end,
+    GetTeamResources = function() return metal end,
+    ValidUnitID = function(id) return leak and GG.TD.creeps[id] ~= nil end,
+    GetUnitPosition = function(id)
+      if not leak then return nil end
+      local exit = GG.TD.arena.lanes[GG.TD.creeps[id].laneId].exit
+      return exit.x, 0, exit.z
+    end,
     CreateUnit = function() created = created + 1 return created end,
     SetUnitMaxHealth = function(_, value) hp = hp + value end,
     AddTeamResource = function(_, resource, amount)
@@ -65,9 +74,21 @@ export const tdWaves = tdVfs + `
   local layouts = VFS.Include("luarules/configs/zzz_td_layouts.lua")
   local td = {
     arena = layouts.buildLayoutInstance(layouts.serpentine, 0, 0),
+    GetTowerTelemetrySummary = function() return {} end,
     BeginTowerWave = function() end, FinishTowerWave = function() end,
   }
   GG = { TD = td }
+  if scenario then
+    local include = VFS.Include
+    VFS.ZIP = "zip"
+    VFS.FileExists = function(file, mode)
+      return file == "luarules/configs/verify-td-scenario.lua" and mode == VFS.ZIP
+    end
+    VFS.Include = function(file, env, mode)
+      if VFS.FileExists(file, mode) then return scenario end
+      return include(file)
+    end
+  end
   VFS.Include("luarules/gadgets/zzz_td_waves.lua")
   local function start(catalog)
     td.catalog = catalog

@@ -65,7 +65,17 @@ local GROUND_EXIT_RADIUS = 150
 local AIR_EXIT_RADIUS = 200
 local AUTO_PREP_FRAMES = 3 * SIM_FPS
 local GAME_OVER_DELAY_FRAMES = 150
-local MAX_SPLIT_DEPTH = 8
+local wavePlan = VFS.Include("luarules/configs/zzz_td_wave_plan.lua")
+local encodeWavePlanJson = VFS.Include("luarules/configs/zzz_td_wave_preview.lua")
+local MAX_SPLIT_DEPTH = wavePlan.maxSplitDepth
+local hasDomain = wavePlan.hasDomain
+
+-- Only the local load verifier mounts this scenario in its test archive.
+local scenarioPath = "luarules/configs/verify-td-scenario.lua"
+local firstWave = 1
+if VFS.FileExists and VFS.FileExists(scenarioPath, VFS.ZIP) then
+	firstWave = VFS.Include(scenarioPath, nil, VFS.ZIP).firstWave or 1
+end
 
 --------------------------------------------------------------------------------
 -- State
@@ -147,28 +157,6 @@ local function jsonNumber(n)
 		return stringFormat("%d", num)
 	end
 	return stringFormat("%.4f", num)
-end
-
-local function jsonStringArray(arr)
-	local parts = {}
-	if type(arr) == "table" then
-		for i = 1, #arr do
-			parts[#parts + 1] = jsonEscape(arr[i])
-		end
-	end
-	return "[" .. table.concat(parts, ",") .. "]"
-end
-
-local function hasDomain(domains, target)
-	if type(domains) ~= "table" then
-		return false
-	end
-	for i = 1, #domains do
-		if domains[i] == target then
-			return true
-		end
-	end
-	return false
 end
 
 local function distSq2D(x1, z1, x2, z2)
@@ -305,524 +293,8 @@ end
 --------------------------------------------------------------------------------
 -- Wave Generator & Escalating Survival Balance
 --------------------------------------------------------------------------------
-local function computeWaveHpMult(wave, diffHpMult, lateGrowth)
-	local w = mathMax(1, mathFloor(wave))
-	local mult
-	if w <= 5 then
-		mult = 1.14 ^ (w - 1)
-	elseif w <= 10 then
-		mult = (1.14 ^ 4) * (1.18 ^ (w - 5))
-	elseif w <= 15 then
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ (w - 10))
-	elseif w <= 25 then
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ (w - 15))
-	elseif w <= 30 then
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ (w - 25))
-	else
-		-- Endless waves (31+): steady HP ramp combined with dense hordes eventually overwhelms fixed arenas
-		mult = (1.14 ^ 4) * (1.18 ^ 5) * (1.14 ^ 5) * (1.185 ^ 10) * (1.09 ^ 5) * ((lateGrowth or 1.16) ^ (w - 30))
-	end
-	return mult * (diffHpMult or 1.0)
-end
-
-local function computeWaveCountMult(wave)
-	local w = mathMax(1, mathFloor(wave))
-	if w <= 9 then
-		return 1.0
-	elseif w <= 15 then
-		-- Smooth ramp from 1.0x (W9) to ~1.36x (W15)
-		return 1.0 + (w - 9) * 0.06
-	elseif w <= 30 then
-		-- Shift late-wave scaling into larger hordes: ~1.91x (W20), ~2.46x (W25), ~3.01x (W30)
-		return 1.36 + (w - 15) * 0.11
-	else
-		return mathMin(4.5, 3.01 + (w - 30) * 0.14)
-	end
-end
-
-local function computeWaveBountyMult(wave, diffBountyMult)
-	local w = mathMax(1, mathFloor(wave))
-	local mult
-	if w <= 10 then
-		-- Gentle early ramp: 1.00 (W1) -> 1.45 (W10)
-		mult = 1.0 + (w - 1) * 0.05
-	elseif w <= 20 then
-		-- Decoupled from computeWaveCountMult so horde growth doesn't explode metal: 1.45 (W10) -> 1.75 (W20)
-		mult = 1.45 + (w - 10) * 0.03
-	elseif w <= 30 then
-		-- 1.75 (W20) -> 2.00 (W30)
-		mult = 1.75 + (w - 20) * 0.025
-	else
-		-- Endless waves (31+): gentle sub-linear cap
-		mult = mathMin(2.60, 2.00 + (w - 30) * 0.02)
-	end
-	return mult * (diffBountyMult or 1.0)
-end
-
-local function computeWaveSpeedMult(wave)
-	local w = mathMax(1, mathFloor(wave))
-	if w <= 15 then
-		return 1.0
-	end
-	return 1.0 + mathMin(0.65, (w - 15) * 0.025)
-end
-
-local function getSortedDomainPool(catalog, domain)
-	if not catalog then
-		return {}
-	end
-	local enabled = catalog.enabledDomains or {}
-	local rawPool
-	if enabled[domain] and catalog.creepsByDomain and catalog.creepsByDomain[domain] and #catalog.creepsByDomain[domain] > 0 then
-		rawPool = catalog.creepsByDomain[domain]
-	elseif catalog.creepsByDomain and catalog.creepsByDomain.standard and #catalog.creepsByDomain.standard > 0 then
-		rawPool = catalog.creepsByDomain.standard
-	else
-		rawPool = catalog.creepList or {}
-	end
-
-	local pool = {}
-	for i = 1, #rawPool do
-		local c = rawPool[i]
-		-- Only include creeps whose UnitDef actually exists (or all in offline tests)
-		if not UnitDefNames or UnitDefNames[c.id] then
-			-- Prevent higher-priority special domains (boss/air/stealth) from leaking into
-			-- unrelated wave slots (e.g. Titan boss or Roughneck gunship spawning in Armored).
-			local exclude = false
-			if domain ~= "boss" and domain ~= "air" and hasDomain(c.domains, "boss") then
-				exclude = true
-			elseif domain ~= "air" and hasDomain(c.domains, "air") then
-				exclude = true
-			elseif domain ~= "stealth" and hasDomain(c.domains, "stealth") then
-				exclude = true
-			end
-			if not exclude then
-				pool[#pool + 1] = c
-			end
-		end
-	end
-	if #pool == 0 then
-		for i = 1, #rawPool do
-			local c = rawPool[i]
-			if not UnitDefNames or UnitDefNames[c.id] then
-				pool[#pool + 1] = c
-			end
-		end
-	end
-	if #pool == 0 then
-		for i = 1, #rawPool do
-			pool[#pool + 1] = rawPool[i]
-		end
-	end
-
-	table.sort(pool, function(a, b)
-		if (a.tier or 1) ~= (b.tier or 1) then
-			return (a.tier or 1) < (b.tier or 1)
-		end
-		if (a.baseHp or 100) ~= (b.baseHp or 100) then
-			return (a.baseHp or 100) < (b.baseHp or 100)
-		end
-		return tostring(a.id) < tostring(b.id)
-	end)
-	return pool
-end
-
-local function pickCreep(catalog, domain, preferredTier, waveNum)
-	local pool = getSortedDomainPool(catalog, domain)
-	if #pool == 0 then
-		return nil
-	end
-	local best = pool[1]
-	local bestDiff = mathAbs((best.tier or 1) - preferredTier)
-	for i = 2, #pool do
-		local c = pool[i]
-		local d = mathAbs((c.tier or 1) - preferredTier)
-		if d < bestDiff or (d == bestDiff and ((waveNum or 1) % 2 == 0)) then
-			best = c
-			bestDiff = d
-		end
-	end
-	return best
-end
-
-local function isDomainEnabled(catalog, domain)
-	return catalog and catalog.enabledDomains and catalog.enabledDomains[domain] == true
-		and catalog.creepsByDomain and catalog.creepsByDomain[domain]
-		and #catalog.creepsByDomain[domain] > 0
-end
-
-local function getWaveBlueprint(wave, catalog)
-	local hasSwarm = isDomainEnabled(catalog, "swarm")
-	local hasFast = isDomainEnabled(catalog, "fast")
-	local hasArmored = isDomainEnabled(catalog, "armored")
-	local hasStealth = isDomainEnabled(catalog, "stealth")
-	local hasAir = isDomainEnabled(catalog, "air")
-	local hasBoss = isDomainEnabled(catalog, "boss")
-
-	if wave == 1 then
-		return "Opening Vanguard", {
-			{ domain = "standard", tier = 1, count = 10, stagger = 16 },
-		}
-	elseif wave == 2 then
-		return "Infantry Push", {
-			{ domain = "standard", tier = 1, count = 14, stagger = 14 },
-		}
-	elseif wave == 3 then
-		if hasSwarm then
-			return "Swarm Rush", {
-				{ domain = "swarm", tier = 1, count = 24, stagger = 8 },
-			}
-		end
-		return "Double Column", {
-			{ domain = "standard", tier = 1, count = 18, stagger = 12 },
-		}
-	elseif wave == 4 then
-		if hasFast then
-			return "Fast Raiders", {
-				{ domain = "fast", tier = 2, count = 12, stagger = 12 },
-			}
-		end
-		return "Medium March", {
-			{ domain = "standard", tier = 2, count = 12, stagger = 14 },
-		}
-	elseif wave == 5 then
-		return "Mixed Battalion", {
-			{ domain = "standard", tier = 2, count = 10, stagger = 14 },
-			{ domain = "standard", tier = 1, count = 10, stagger = 10 },
-		}
-	elseif wave == 6 then
-		if hasArmored then
-			return "Armored Advance", {
-				{ domain = "armored", tier = 3, count = 5, stagger = 24 },
-				{ domain = "standard", tier = 2, count = 6, stagger = 14 },
-			}
-		end
-		return "Heavy Infantry", {
-			{ domain = "standard", tier = 3, count = 12, stagger = 14 },
-		}
-	elseif wave == 7 then
-		if hasStealth then
-			return "Stealth Infiltrators", {
-				{ domain = "stealth", tier = 2, count = 10, stagger = 15 },
-			}
-		end
-		return "Flanking Squad", {
-			{ domain = hasFast and "fast" or "standard", tier = 2, count = 16, stagger = 11 },
-		}
-	elseif wave == 8 then
-		if hasAir then
-			return "Air Raid", {
-				{ domain = "air", tier = 1, count = 10, stagger = 14 },
-			}
-		end
-		return "Mechanized Push", {
-			{ domain = "standard", tier = 3, count = 14, stagger = 13 },
-		}
-	elseif wave == 9 then
-		return "Combined Offensive", {
-			{ domain = "standard", tier = 3, count = 10, stagger = 13 },
-			{ domain = hasFast and "fast" or "standard", tier = 2, count = 10, stagger = 10 },
-		}
-	elseif wave == 10 then
-		if hasBoss then
-			return "Boss: Titan Dreadnought", {
-				{ domain = "boss", tier = 4, count = 1, stagger = 40 },
-				{ domain = "standard", tier = 2, count = 8, stagger = 14 },
-			}
-		end
-		return "Heavy Breakthrough", {
-			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 8, stagger = 18 },
-		}
-	elseif wave == 11 then
-		return "Swarm Surge", {
-			{ domain = hasSwarm and "swarm" or "standard", tier = 1, count = 36, stagger = 7 },
-			{ domain = hasFast and "fast" or "standard", tier = 2, count = 10, stagger = 10 },
-		}
-	elseif wave == 12 then
-		if hasAir then
-			return "Gunship Squadron", {
-				{ domain = "air", tier = 2, count = 10, stagger = 14 },
-				{ domain = "air", tier = 3, count = 5, stagger = 18 },
-			}
-		end
-		return "Tank Platoon", {
-			{ domain = "standard", tier = 4, count = 12, stagger = 14 },
-		}
-	elseif wave == 13 then
-		if hasStealth then
-			return "Shadow Raiders", {
-				{ domain = "stealth", tier = 3, count = 10, stagger = 13 },
-				{ domain = "stealth", tier = 2, count = 8, stagger = 13 },
-			}
-		end
-		return "Blitz Column", {
-			{ domain = hasFast and "fast" or "standard", tier = 2, count = 20, stagger = 9 },
-		}
-	elseif wave == 14 then
-		return "Armored Column", {
-			{ domain = hasArmored and "armored" or "standard", tier = 3, count = 8, stagger = 18 },
-			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 5, stagger = 22 },
-		}
-	elseif wave == 15 then
-		if hasBoss then
-			local specs = {
-				{ domain = "boss", tier = 5, count = 1, stagger = 45 },
-			}
-			if hasAir then
-				specs[#specs + 1] = { domain = "air", tier = 4, count = 1, stagger = 35 }
-			end
-			specs[#specs + 1] = { domain = "standard", tier = 4, count = 8, stagger = 15 }
-			return "Boss: Juggernaut Assault", specs
-		end
-		return "Elite Siege Line", {
-			{ domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 16 },
-		}
-	elseif wave <= 30 then
-		local idx = wave - 15
-		if wave == 20 then
-			local specs = {
-				{ domain = hasBoss and "boss" or "armored", tier = 4, count = 2, stagger = 45 },
-			}
-			if hasAir then
-				specs[#specs + 1] = { domain = "air", tier = 4, count = 2, stagger = 35 }
-			end
-			specs[#specs + 1] = { domain = "standard", tier = 4, count = 10, stagger = 14 }
-			return "Double Boss Onslaught", specs
-		elseif wave == 25 then
-			return "Dreadnought Vanguard", {
-				{ domain = hasBoss and "boss" or "armored", tier = 5, count = 2, stagger = 48 },
-				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 10, stagger = 16 },
-			}
-		elseif wave == 30 then
-			local specs = {
-				{ domain = hasBoss and "boss" or "armored", tier = 5, count = 3, stagger = 45 },
-			}
-			if hasAir then
-				specs[#specs + 1] = { domain = "air", tier = 4, count = 3, stagger = 35 }
-			end
-			specs[#specs + 1] = { domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 15 }
-			return "Final Boss Armada", specs
-		elseif (idx % 5) == 1 then
-			return "Stealth & Fast Rush", {
-				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 12 + mathFloor(idx * 0.5), stagger = 11 },
-				{ domain = hasFast and "fast" or "standard", tier = 2, count = 14 + mathFloor(idx * 0.5), stagger = 9 },
-			}
-		elseif (idx % 5) == 2 then
-			return "Air & Armor Pincer", {
-				{ domain = hasAir and "air" or "standard", tier = 3, count = 10 + mathFloor(idx * 0.4), stagger = 14 },
-				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 8 + mathFloor(idx * 0.4), stagger = 18 },
-			}
-		elseif (idx % 5) == 3 then
-			return "Mega Swarm Siege", {
-				{ domain = hasSwarm and "swarm" or "standard", tier = 1, count = mathMin(50, 38 + idx), stagger = 6 },
-				{ domain = "standard", tier = 4, count = 12, stagger = 13 },
-			}
-		else
-			return "Cloaked Heavy Strike", {
-				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 14 + mathFloor(idx * 0.5), stagger = 11 },
-				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 9 + mathFloor(idx * 0.4), stagger = 17 },
-			}
-		end
-	else
-		-- Endless waves (31+): relentless scaling guaranteed to overwhelm fixed arenas
-		local over = wave - 30
-		local mod5 = wave % 5
-		if mod5 == 0 then
-			local bossCount = mathMin(8, 3 + mathFloor(over / 5))
-			local specs = {
-				{ domain = hasBoss and "boss" or "armored", tier = 5, count = bossCount, stagger = 38 },
-			}
-			if hasAir then
-				specs[#specs + 1] = { domain = "air", tier = 4, count = mathMin(6, 2 + mathFloor(over / 6)), stagger = 30 }
-			end
-			specs[#specs + 1] = { domain = hasArmored and "armored" or "standard", tier = 4, count = 12, stagger = 14 }
-			return "Endless Boss Wave " .. tostring(wave), specs
-		elseif mod5 == 1 then
-			return "Endless Phantom Blitz", {
-				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = mathMin(28, 18 + mathFloor(over * 0.4)), stagger = 9 },
-				{ domain = hasFast and "fast" or "standard", tier = 2, count = mathMin(28, 18 + mathFloor(over * 0.4)), stagger = 8 },
-			}
-		elseif mod5 == 2 then
-			return "Endless Sky Armada", {
-				{ domain = hasAir and "air" or "standard", tier = 3, count = mathMin(16, 10 + mathFloor(over * 0.2)), stagger = 14 },
-				{ domain = hasAir and "air" or "standard", tier = 4, count = mathMin(5, 2 + mathFloor(over / 6)), stagger = 28 },
-			}
-		elseif mod5 == 3 then
-			return "Endless Iron Phalanx", {
-				{ domain = hasBoss and "boss" or "armored", tier = 4, count = mathMin(4, 1 + mathFloor(over / 8)), stagger = 40 },
-				{ domain = hasArmored and "armored" or "standard", tier = 4, count = mathMin(22, 14 + mathFloor(over * 0.3)), stagger = 14 },
-			}
-		else
-			return "Endless All-Domain Surge", {
-				{ domain = hasBoss and "boss" or "armored", tier = 4, count = mathMin(4, 1 + mathFloor(over / 8)), stagger = 38 },
-				{ domain = hasStealth and "stealth" or "standard", tier = 3, count = 14, stagger = 10 },
-				{ domain = hasAir and "air" or "standard", tier = 3, count = 12, stagger = 12 },
-				{ domain = hasArmored and "armored" or "standard", tier = 4, count = 10, stagger = 15 },
-			}
-		end
-	end
-end
-
--- Preview a complete family at the same per-body rounding and depth cap used by UnitDestroyed.
-local function familyPreview(catalog, root, hpMult, bountyMult)
-	local hp, reward, copies, totalBodies = 0, 0, 1, 0
-	local children, seen = {}, {}
-	local def = root
-	local depth = 0
-	while def and not seen[def.id] do
-		seen[def.id] = true
-		totalBodies = totalBodies + copies
-		hp = hp + copies * mathMax(20, mathFloor(def.baseHp * hpMult + 0.5))
-		reward = reward + copies * mathMax(1, mathFloor(def.baseBounty * bountyMult + 0.5))
-		if not def.splitInto or depth >= MAX_SPLIT_DEPTH then break end
-		depth = depth + 1
-		copies = copies * def.splitInto.count
-		def = catalog.creepsByDef[def.splitInto.unitId]
-		if def then children[#children + 1] = copies .. "x " .. def.name end
-	end
-	return hp, reward, table.concat(children, " > "), mathMax(1, totalBodies)
-end
-
 local function buildWavePlan(wave)
-	local td = getTD()
-	local catalog = td.catalog
-	if not catalog then
-		return nil
-	end
-
-	local diff = catalog.difficulty or { hpMult = 1.0, bountyMult = 1.0 }
-	local balance = catalog.classicBalance
-	local hpMult = computeWaveHpMult(wave, diff.hpMult, balance and balance.lateGrowth)
-	local countMult = computeWaveCountMult(wave)
-	local bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
-	if balance and wave >= 20 and wave <= 30 then
-		bountyMult = bountyMult * balance.midBounty
-	end
-	local speedMult = computeWaveSpeedMult(wave)
-
-	local title, specs = getWaveBlueprint(wave, catalog)
-	local entries = {}
-	local domainSet = {}
-	local domainList = {}
-	local totalHp = 0
-	local bountyTotal, parentBounty = 0, 0
-
-	for i = 1, #specs do
-		local spec = specs[i]
-		local creepDef = pickCreep(catalog, spec.domain, spec.tier, wave)
-		if creepDef then
-			local baseCount = mathMax(1, mathFloor(spec.count))
-			local _, _, _, familyBodies = familyPreview(catalog, creepDef, hpMult, bountyMult)
-			local isBossSpec = (spec.domain == "boss") or hasDomain(creepDef.domains, "boss")
-			-- Bosses scale count more moderately; splitting packs dampen count growth to avoid body lag
-			local effCountMult = countMult
-			if isBossSpec then
-				effCountMult = 1.0 + (countMult - 1.0) * 0.5
-			end
-			if familyBodies > 1 then
-				effCountMult = 1.0 + (effCountMult - 1.0) / math.sqrt(familyBodies)
-			end
-			local maxBodiesCap = isBossSpec and 24 or 110
-			local maxParentsForCap = mathMax(baseCount, mathFloor(maxBodiesCap / familyBodies))
-			local count = mathMin(maxParentsForCap, mathMax(1, mathFloor(baseCount * effCountMult + 0.5)))
-
-			-- Gradually trade health for ground units without multiplying the group's reward.
-			local entryBountyMult = bountyMult
-			if balance and wave > 30 and not isBossSpec and not hasDomain(creepDef.domains, "air") then
-				local growth = mathMin(0.10, (wave - 30) * 0.01)
-				local larger = mathMin(maxParentsForCap, mathFloor(count * (1 + growth) + 0.5))
-				entryBountyMult = bountyMult * count / larger
-				count = larger
-			end
-
-			-- Compensate damped splitting packs with a modest HP boost so total wave pressure stays consistent
-			local entryHpMult = hpMult
-			if familyBodies > 1 and effCountMult < countMult and countMult > 1.0 then
-				local ratio = countMult / mathMax(1.0, count / baseCount)
-				entryHpMult = hpMult * (ratio ^ 0.65)
-			end
-
-			local hp = mathMax(20, mathFloor((creepDef.baseHp or 100) * entryHpMult + 0.5))
-			local bounty = mathMax(1, mathFloor((creepDef.baseBounty or 8) * entryBountyMult + 0.5))
-			local domains = creepDef.domains or { "standard" }
-			local familyHp, familyBounty, children = familyPreview(catalog, creepDef, entryHpMult, entryBountyMult)
-			if i == 1 and catalog.creepPack == "skyfair" then
-				title = creepDef.name .. (spec.domain == "boss" and " Parade" or " Run")
-			end
-
-			local baseStagger = spec.stagger or 14
-			local scaledStagger = mathMax(4, mathFloor(baseStagger / (mathMax(1.0, count / baseCount) ^ 0.65) + 0.5))
-
-			entries[#entries + 1] = {
-				defName = creepDef.id,
-				name = creepDef.name or creepDef.id,
-				count = count,
-				hp = hp,
-				hpMult = entryHpMult,
-				bountyMult = entryBountyMult,
-				bounty = bounty,
-				domains = domains,
-				children = children,
-				stagger = scaledStagger,
-				creepDef = creepDef,
-			}
-
-			totalHp = totalHp + familyHp * count
-			bountyTotal = bountyTotal + familyBounty * count
-			parentBounty = parentBounty + bounty * count
-			for j = 1, #domains do
-				local d = domains[j]
-				if not domainSet[d] then
-					domainSet[d] = true
-					domainList[#domainList + 1] = d
-				end
-			end
-		end
-	end
-
-	return {
-		wave = wave,
-		title = title,
-		domains = domainList,
-		totalHp = totalHp,
-		bountyTotal = bountyTotal,
-		parentBounty = parentBounty,
-		hpMult = hpMult,
-		countMult = countMult,
-		bountyMult = bountyMult,
-		speedMult = speedMult,
-		entries = entries,
-	}
-end
-
-local function encodeWavePlanJson(plan)
-	if not plan then
-		return "{}"
-	end
-	local entryParts = {}
-	for i = 1, #plan.entries do
-		local e = plan.entries[i]
-		entryParts[#entryParts + 1] = table.concat({
-			"{",
-			'"defName":', jsonEscape(e.defName), ",",
-			'"name":', jsonEscape(e.name), ",",
-			'"count":', jsonNumber(e.count), ",",
-			'"hp":', jsonNumber(e.hp), ",",
-			'"children":', jsonEscape(e.children or ""), ",",
-			'"domains":', jsonStringArray(e.domains),
-			"}",
-		})
-	end
-	return table.concat({
-		"{",
-		'"wave":', jsonNumber(plan.wave), ",",
-		'"title":', jsonEscape(plan.title), ",",
-		'"domains":', jsonStringArray(plan.domains), ",",
-		'"totalHp":', jsonNumber(plan.totalHp), ",",
-		'"bountyTotal":', jsonNumber(plan.bountyTotal), ",",
-		'"entries":[', table.concat(entryParts, ","), "]",
-		"}",
-	})
+	return wavePlan.build(wave, getTD().catalog, UnitDefNames)
 end
 
 local function publishNextWavePreview(waveNum)
@@ -835,7 +307,7 @@ local function publishNextWavePreview(waveNum)
 	end
 	nextWavePlan = buildWavePlan(waveNum)
 	if spSetGameRulesParam then
-		spSetGameRulesParam("td_next_wave_json", encodeWavePlanJson(nextWavePlan), PUBLIC_PARAM)
+		spSetGameRulesParam("td_next_wave_json", encodeWavePlanJson(nextWavePlan, jsonEscape, jsonNumber), PUBLIC_PARAM)
 	end
 end
 
@@ -1238,7 +710,7 @@ local function startNextWave(curFrame)
 		return false
 	end
 
-	local nextNum = currentWave + 1
+	local nextNum = currentWave == 0 and firstWave or currentWave + 1
 	if totalWaves > 0 and nextNum > totalWaves then
 		return false
 	end
@@ -1533,7 +1005,7 @@ function gadget:Initialize()
 		spSetGameRulesParam("td_prep_remaining_frames", prepRemainingFrames, PUBLIC_PARAM)
 	end
 
-	publishNextWavePreview(1)
+	publishNextWavePreview(firstWave)
 end
 
 function gadget:GameStart()
@@ -1542,7 +1014,7 @@ function gadget:GameStart()
 	end
 	gameStarted = true
 	refreshLaneIds()
-	publishNextWavePreview(1)
+	publishNextWavePreview(firstWave)
 end
 
 local function dispatch(queue, frame)

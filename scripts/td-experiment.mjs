@@ -91,9 +91,9 @@ export function experiment(root, options) {
       end
       local scaled = (damage or 0) * mult`);
   } else if (['hp14','hp15'].includes(variant)) {
-    patch(gadget('waves'), '(lateGrowth or 1.16) ^ (w - 30)', '1.' + variant.slice(2) + ' ^ (w - 30)');
+    patch('luarules/configs/zzz_td_wave_plan.lua', '(lateGrowth or 1.16) ^ (w - 30)', '1.' + variant.slice(2) + ' ^ (w - 30)');
   } else if (['boss11','boss12'].includes(variant)) {
-    patch(gadget('waves'), 'local entryHpMult = hpMult',
+    patch('luarules/configs/zzz_td_wave_plan.lua', 'local entryHpMult = hpMult',
       'if wave == 40 and creepDef.id == "zzz_td_crp_juggernaut" then count = ' + variant.slice(4) + ' end\n local entryHpMult = hpMult');
   } else if (['emp25','emp30','juno'].includes(variant)) {
     const at = variant === 'juno' ? 'boss and JUNO_SLOW_MULT_BOSS' : 'boss and EMP_STUN_SECONDS_BOSS';

@@ -128,6 +128,10 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(entries['luarules/configs/zzz_td_catalog.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_builtin.lua']).toBeDefined();
     expect(entries['luarules/configs/zzz_td_ranks.lua']).toBeDefined();
+    for (const module of ['blueprints', 'plan', 'preview']) {
+      expect(entries[`luarules/configs/zzz_td_wave_${module}.lua`]).toBeDefined();
+    }
+    expect(entries['luarules/configs/verify-td-scenario.lua']).toBeUndefined();
     expect(entries['luaui/include/td_json.lua']).toBeDefined();
     for (const panel of ['paint', 'results', 'status', 'towers', 'waves']) {
       expect(entries['luaui/include/td_hud/' + panel + '.lua']).toBeDefined();
@@ -180,24 +184,6 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(coreLua).toContain('SetUnitCloak');
     expect(coreLua).toContain('SetUnitStealth');
 
-    const wavesLua = entries['luarules/gadgets/zzz_td_waves.lua'];
-    expect(wavesLua).toContain('td_mode');
-    expect(wavesLua).toContain('td_state');
-    expect(wavesLua).toContain('td_wave');
-    expect(wavesLua).toContain('td_total_waves');
-    expect(wavesLua).toContain('td_lives');
-    expect(wavesLua).toContain('td_max_lives');
-    expect(wavesLua).toContain('td_creeps_alive');
-    expect(wavesLua).toContain('td_prep_mode');
-    expect(wavesLua).toContain('td_prep_remaining_frames');
-    expect(wavesLua).toContain('td_next_wave_json');
-    expect(wavesLua).toContain('td_send_now');
-    expect(wavesLua).toContain('td.SendWaveNow = sendWaveNow');
-    expect(wavesLua).toContain('td.SetPrepMode = setPrepMode');
-    expect(wavesLua).toContain('splitInto');
-    expect(wavesLua).toContain('"VICTORY"');
-    expect(wavesLua).toContain('"DEFEAT"');
-
     const abilitiesLua = entries['luarules/gadgets/zzz_td_abilities.lua'];
     expect(abilitiesLua).toContain('td_mode');
     expect(abilitiesLua).toContain('td_ability:');
@@ -236,7 +222,6 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     const hudLua = entries['luaui/widgets/gui_td_hud.lua'];
     expect(hudLua).toContain('td_mode');
     expect(hudLua).toContain('td_catalog_json');
-    expect(hudLua).toContain('td_next_wave_json');
     expect(hudLua).toContain('td_send_now');
     expect(hudLua).toContain('td_prep_mode:');
     expect(hudLua).toContain('td_levelup:');
@@ -337,7 +322,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
   });
 
   it('routes sabotage messages to double-digit lanes', () => {
-    runLuaFixture(`
+    runLuaFixture(tdVfs + `
       local sent = {}
       gadget, gadgetHandler = {}, { IsSyncedCode = function() return true end }
       Spring = {
@@ -606,6 +591,61 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
     expect(cleanLua).toContain('within reason bug reporter');
   });
 
+  it('publishes the playable wave to the HUD and honors prep commands through victory', () => {
+    runLuaFixture(tdWaves + `
+      local decode = VFS.Include("luaui/include/td_json.lua")
+      local catalog = catMod.build({})
+      catalog.wavePreset = {waves=1}
+      start(catalog)
+      assert(rules.td_state == "PREP" and rules.td_wave == 0 and rules.td_total_waves == 1)
+      assert(rules.td_lives == catalog.difficulty.lives and rules.td_max_lives == rules.td_lives)
+      assert(rules.td_creeps_alive == 0 and rules.td_prep_mode == "manual")
+      local preview = assert(decode(rules.td_next_wave_json))
+      local plan = td.GetWavePlan(1)
+      assert(preview.wave == 1 and preview.title == plan.title)
+      assert(preview.totalHp == plan.totalHp and preview.bountyTotal == plan.bountyTotal)
+      assert(#preview.entries == 1 and preview.entries[1].defName == plan.entries[1].defName)
+      assert(td.SetPrepMode("auto") and rules.td_prep_remaining_frames > 0)
+      gadget:RecvLuaMsg("td_prep_mode:manual", 0)
+      assert(rules.td_prep_mode == "manual" and rules.td_prep_remaining_frames == 0)
+      gadget:RecvLuaMsg("td_send_now", 0)
+      assert(rules.td_state == "WAVE_ACTIVE" and rules.td_wave == 1)
+      assert(rules.td_creeps_alive == preview.entries[1].count)
+      assert(next(decode(rules.td_next_wave_json)) == nil)
+      frame = 10000
+      gadget:GameFrame(frame)
+      assert(hp == preview.totalHp)
+      for id in pairs(td.creeps) do gadget:UnitDestroyed(id) end
+      gadget:GameFrame(frame + 1)
+      assert(rules.td_state == "VICTORY")
+    `);
+  });
+
+  it('ends a wave in defeat when a creep leaks the last life', () => {
+    runLuaFixture(tdWaves + `
+      local catalog = catMod.build({})
+      catalog.difficulty.lives = 1
+      start(catalog)
+      leak = true
+      assert(td.SendWaveNow())
+      for tick = 1, 30 do gadget:GameFrame(tick) end
+      assert(rules.td_lives == 0 and rules.td_state == "DEFEAT")
+    `);
+  });
+
+  it('starts the load scenario at its requested wave and advances normally', () => {
+    runLuaFixture('local scenario = {firstWave=46}\n' + tdWaves + `
+      local decode = VFS.Include("luaui/include/td_json.lua")
+      local catalog = catMod.build({})
+      catalog.wavePreset = {waves=0}
+      start(catalog)
+      assert(decode(rules.td_next_wave_json).wave == 46)
+      clear(46)
+      assert(rules.td_wave == 46 and decode(rules.td_next_wave_json).wave == 47)
+      assert(td.SendWaveNow() and rules.td_wave == 47)
+    `);
+  });
+
   it('caps both preview and spawned split families at eight generations', () => {
     runLuaFixture(tdWaves + `
       for _, depth in ipairs({8, 9}) do
@@ -620,6 +660,10 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
         catalog.creepsByDomain.standard = {defs.c0}
         start(catalog)
         local plan = td.GetWavePlan(1)
+        local decode = VFS.Include("luaui/include/td_json.lua")
+        local preview = assert(decode(rules.td_next_wave_json))
+        assert(preview.entries[1].children == plan.entries[1].children)
+        assert(preview.totalHp == plan.totalHp and preview.bountyTotal == plan.bountyTotal)
         local count = plan.entries[1].count
         assert(plan.totalHp == 900 * count and plan.bountyTotal == 45 * count)
         local before = created
@@ -896,7 +940,7 @@ describe('Tower Defense (TD) Mode Pack Foundation', () => {
       for (const variant of ['hp14','hp15','boss11','boss12']) {
         const trial = run('central', variant);
         assert.equal(overlay(ref,'zzz_td_core'),overlay(trial,'zzz_td_core'));
-        assert.notEqual(overlay(ref,'zzz_td_waves'),overlay(trial,'zzz_td_waves'));
+        assert.notEqual(overlay(ref,'zzz_td_wave_plan'),overlay(trial,'zzz_td_wave_plan'));
       }
       for (const variant of ['juno','emp25','emp30']) {
         const trial = run('mixed', variant, {policy:'fixed'});

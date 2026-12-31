@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { detectNullAiVersion, linkReadOnlyDataDir, linkReadOnlyTree } from './assets.mjs';
+import { versusOverlay } from './td/versusOverlay.mjs';
 import { parseScenarios } from './td/scenarios.mjs';
 
 function temporaryRoot(t) {
@@ -46,4 +47,19 @@ test('TD groups follow the player cap and keep strategy trials opt-in', () => {
   assert.equal(trial.strategy, 'mixed');
   assert.ok(!parseScenarios([], 4).selected.includes('td-strategy'));
   assert.throws(() => parseScenarios(['td-versus-5'], 4), /No matching scenarios/);
+});
+
+test('only the Versus load observer starts at wave 46 and neither replaces the wave gadget', () => {
+  const standard = versusOverlay(16, false);
+  const stress = versusOverlay(16, true);
+  const scenario = 'luarules/configs/verify-td-scenario.lua';
+  assert.deepEqual(standard.map(entry => entry.path), [
+    'luarules/configs/verify-td-builder.lua',
+    'luarules/configs/zzz_td_versus.lua',
+  ]);
+  assert.deepEqual(stress.filter(entry => entry.path !== scenario), standard);
+  assert.deepEqual(stress.filter(entry => entry.path === scenario), [
+    { path: scenario, data: Buffer.from('return { firstWave = 46 }\n') },
+  ]);
+  assert.equal(fs.existsSync(new URL('../../mutators/tower-defense/' + scenario, import.meta.url)), false);
 });
