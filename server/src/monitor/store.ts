@@ -1,3 +1,4 @@
+import type { Reading } from './regressions.js';
 import { monitorLimits, type Incident, type MonitorPolicy, type MonitorSample } from '@within-reason/shared';
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 const day = 86400000;
@@ -120,6 +121,16 @@ export class MonitorStore {
       this.db.prepare('DELETE FROM incidents WHERE closed<?').run(cutoff);
     });
     this.last = s;
+  }
+  performance(now:number) {
+    return this.db.prepare(`SELECT at,data->>'release' build,data->>'cpu' cpu,data->>'memory' memory,
+      (SELECT count(*) FROM json_each(data,'$.app.slots') WHERE value->>'busy'=1) busy,
+      (SELECT count(*) FROM json_each(data,'$.rows') WHERE value->>'role' GLOB 'slot[0-9]*'
+        AND value->>'state' IN ('healthy','running')) running,
+      CASE WHEN data->>'lobby'=1 AND data->>'frontend'=1 THEN 0 ELSE 1 END failed
+      FROM samples WHERE at>=? AND data->>'release' IS NOT NULL AND data->>'target' IS NULL
+      AND data->>'collector'=1 AND data->>'app' IS NOT NULL
+      ORDER BY at DESC LIMIT 8640`).all(now-86400000) as unknown as Reading[];
   }
   compare() {
     const releases=this.db.prepare(`SELECT data->>'release' AS build, count(*) samples,

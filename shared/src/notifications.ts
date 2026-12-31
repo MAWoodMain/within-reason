@@ -4,7 +4,7 @@ export const noticeDefaults = {
 };
 export type NoticePolicy=typeof noticeDefaults;
 export type Subscription='off'|'alerts'|'reports'|'all';
-export type NoticeKind='opened'|'escalated'|'recovered'|'failure'|'approval'|'release'|'gap'|'report'|'test'|'settings';
+export type NoticeKind='feedback'|'opened'|'escalated'|'recovered'|'failure'|'approval'|'release'|'gap'|'report'|'test'|'settings';
 export interface Notice {
   id:number; sourceKey:string; at:number; kind:NoticeKind; title:string; body:string;
   incident:number|null; build:string|null; delivery:string|null; attempts:number|null;

@@ -108,6 +108,11 @@ export class Notifications {
       this.set(source,fresh.at(-1)?.id??cursor);
     }
   }
+  feedback(id:number,title:string) {
+    this.at=this.now();
+    this.transaction(()=>this.add('feedback/'+id,'feedback','Development review · '+title,
+      'Review issue #'+id+' in the admin portal.\n/admin/feedback/'+id));
+  }
   summary(weekly:boolean,at=this.now()) {
     const {stats,events}=this.store.healthSummary(at-(weekly?7:1)*day);
     const v=this.store.latestSample();

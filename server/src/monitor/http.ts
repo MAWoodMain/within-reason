@@ -1,3 +1,4 @@
+import type { Feedback } from './feedback.js';
 import type { Notifications } from './notifications.js';
 import { Automation, diagnose } from './automation.js';
 import { readFileSync } from 'node:fs';
@@ -33,7 +34,7 @@ export async function resolveGrant(req: Request) {
   return { ...grant, offline:false };
 }
 
-export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation, notifications?:Notifications) {
+export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation, notifications?:Notifications, feedback?:Feedback) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({limit:'4kb'}));
@@ -51,6 +52,8 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?
       const code=automation.change(req.body,grant);
       return res.status(code).json({ok:code<300,queued:code===202});
     }
+    if (/^\/feedback(?:\/|$)/i.test(req.path) &&
+        !['health.read','history.read','events.read'].every(k=>grant.scopes.includes(k)))return res.sendStatus(403);
     const required = /^\/(automation|diagnose|notifications|reports)\/?$/i.test(req.path) ? ['events.read','health.read','history.read'] : /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
     if (write ? !writable : !required.every(scope => grant.scopes.includes(scope))) return res.sendStatus(403);
     res.locals.grant=grant;
@@ -58,6 +61,25 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?
     res.locals.writable = writable;
     res.locals.offline = grant.offline;
     next();
+  });
+  api.get('/feedback',(req,res)=>{
+    if(!feedback)return res.sendStatus(503);
+    const before=Number(req.query.before??Number.MAX_SAFE_INTEGER);
+    if(!Number.isSafeInteger(before)||before<1)return res.sendStatus(400);
+    res.json(feedback.view(res.locals.writable,before));
+  });
+  api.get('/feedback/:id',(req,res)=>{
+    if(!feedback)return res.sendStatus(503);
+    const id=Number(req.params.id);
+    if(!Number.isSafeInteger(id)||id<1)return res.sendStatus(400);
+    const result=feedback.detail(id,res.locals.writable);
+    if(!result)return res.sendStatus(404);
+    res.json(result);
+  });
+  api.post('/feedback',(req,res)=>{
+    if(!feedback)return res.sendStatus(503);
+    const code=feedback.change(req.body,res.locals.actor);
+    res.status(code).json({ok:code===200});
   });
   api.get('/notifications', (req,res)=>{
     if(!notifications || !res.locals.grant.principal) return res.sendStatus(503);

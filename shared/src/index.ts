@@ -11,3 +11,4 @@ export * from './agents.js';
 export * from './monitor.js';
 export * from './automation.js';
 export * from './notifications.js';
+export * from './feedback.js';

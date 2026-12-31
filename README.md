@@ -82,6 +82,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
 | **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and approve maintenance requests. |
 | **🔔 [Operations notifications](docs/NOTIFICATIONS.md)** | Subscribe to incident alerts and scheduled health reports from the admin portal or CLI. |
+| **🧪 [Development feedback](docs/DEVELOPMENT_FEEDBACK.md)** | Compare releases, investigate recurring failures and prepare reviewed GitHub issues. |
 | **🛟 [Monitoring and recovery](docs/RESILIENCE.md)** | Track live readings and trends, review alerts, prewarm lobby updates and restore server settings. |
 | **🧩 [Independent services](docs/SERVICE_DEPLOYMENT.md)** | Keep the website available during lobby restarts and process recordings separately from gameplay. |
 | **🎛️ [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings)** | Admins can change concurrent game limits and lobby timeouts without interrupting current games. |
