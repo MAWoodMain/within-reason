@@ -596,3 +596,28 @@ it('limits hosts to creating new presets and prevents their credentials from acc
   expect((await api(agents + 'logout', {}, '', auth)).status).toBe(200);
   expect((await api(agents + 'me', undefined, '', auth)).status).toBe(401);
 });
+
+it('projects only permitted automation grants and checks the live approval pair again before dispatch',async()=>{
+  const a=await signup('requester@example.org');
+  const b=await signup('reviewer@example.org');
+  const admin=(id:string,admin:boolean)=>api('admin/accounts/'+id,{admin,can_host:false},'',bootstrap,'PATCH');
+  await admin(a.id,true);
+  await admin(b.id,true);
+  const scopes=['automation.manage','automation.request','automation.approve','releases.deploy','releases.rollback'];
+  const first=await grant(a,[...scopes,'rooms.read']);
+  const other=await grant(b,['automation.request','automation.approve']);
+  const {Accounts}=await import('../src/security/accounts.js');
+  const {accessList}=await import('../src/monitor/access.js');
+  const db=new Accounts({file:path.join(dir,'accounts.sqlite'),send:async()=>{}},()=>clock);
+  try {
+    const projection=()=>accessList(db).find(g=>g.actor==='agent '+first.id);
+    expect(projection()?.scopes.sort()).toEqual(scopes.sort());
+    const allowed=async(action:string)=>await (await api('admin/automation/authorize',
+      {actor:'agent '+first.id,reviewer:'agent '+other.id,action},'',bootstrap)).json();
+    expect(await allowed('backup')).toEqual({ok:true});
+    expect(await allowed('deploy')).toEqual({ok:false});
+    await admin(a.id,false);
+    expect(projection()).toBeUndefined();
+    expect(await allowed('backup')).toEqual({ok:false});
+  } finally {db.close();}
+});

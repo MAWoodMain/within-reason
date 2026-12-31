@@ -14,11 +14,13 @@ export function monitorKey(req: Request) {
   return credential && createHash('sha256').update(credential).digest('hex');
 }
 
+export const monitorScopes:string[]=['health.read','history.read','events.read','monitor.manage',
+  'automation.request','automation.manage','automation.approve','releases.deploy','releases.rollback'];
 export type Grant = { digest: string; expires: number; actor: string; principal?: string; scopes: string[] };
 export function accessList(accounts: Accounts) {
   return accounts.agents.monitorGrants().filter(row => !accounts.privacy.required(row.owner)).map(row => ({
     digest: row.digest, expires: row.expires, actor: row.actor, principal:createHash("sha256").update(row.owner).digest("hex").slice(0,12),
-    scopes: row.scopes.filter(scope => ['health.read','events.read','history.read','monitor.manage'].includes(scope)),
+    scopes: row.scopes.filter(scope => monitorScopes.includes(scope)),
   }));
 }
 
