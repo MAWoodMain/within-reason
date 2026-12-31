@@ -16,6 +16,9 @@ import { createCatalogServices, createMatchServices } from './app/services.js';
 import { registerAdminRoutes } from './archive/adminRoutes.js';
 import { createEmailProvider } from './email/provider.js';
 import { findRepoRoot } from './orchestrator/matchAssets.js';
+import { existsSync, writeFileSync } from 'node:fs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Resilience } from './orchestrator/resilience.js';
 import { Infrastructure } from './orchestrator/infrastructure.js';
 import { parseMultiLobbyConfig } from './orchestrator/serverPool.js';
 import { DEFAULT_MAX_AIS_PER_WORKER } from './rooms/roomManager.js';
@@ -139,6 +142,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
     now,
   );
+  const resilience = matchController instanceof GameController ? new Resilience(
+    process.env.VITEST && !process.env.WR_GAME_DIRECTORY ? '' : path.join(path.dirname(matchArchiveService.archiveDir), 'operations'),
+    infrastructure, enabled => matchController.setPersistence(enabled), () => serverPool.getCapacity().inUse,
+  ) : undefined;
+  server.once('close', () => resilience?.close());
   if (matchController instanceof GameController) {
     matchController.attach({ ...lobby, accounts, mutatorService, matchArchiveService });
     app.use('/api', (req, res, next) => {
@@ -301,7 +309,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     setPreviewCache,
     mapMetadata,
   });
+  resilience?.sample();
   registerAdminRoutes(app, {
+    resilience,
     workerPool: matchController instanceof GameController ? matchController : undefined,
     workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
     infrastructure,
@@ -389,6 +399,12 @@ if (isMainEntrypoint()) {
   }
   if (process.env.WR_GAME_DIRECTORY && !configuredHostSecret) {
     throw new Error('Independent games require a persistent host secret');
+  }
+  // Only the promoted process may open databases, take leases or bind the API.
+  if (process.env.WR_STANDBY === '1' && !existsSync('/tmp/wr-promoted')) {
+    writeFileSync('/tmp/wr-ready', 'ready');
+    while (!existsSync('/tmp/wr-promoted')) await delay(100);
+    process.env.WR_UPDATE_UNTIL = String(Date.now() + 240000);
   }
   const serverApp = createServerApp({
     gameDirectory: process.env.WR_GAME_DIRECTORY,

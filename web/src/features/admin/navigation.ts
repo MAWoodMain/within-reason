@@ -6,6 +6,8 @@ export const pages = [
   ['td', 'TD Leaderboard', 'Insights', 'Compare runs across game settings'],
   ['infrastructure', 'Game servers', 'Operations', 'Capacity, worker scaling and lobby timers'],
   ['releases', 'Deployments', 'Operations', 'Service health, releases and rollback'],
+  ['monitoring', 'Monitoring', 'Operations', 'Resource history, alerts and thresholds'],
+  ['backups', 'Backups & recovery', 'Operations', 'Restore settings and manage service recovery'],
   ['accounts', 'Accounts', 'Access', 'Player access and permissions'],
   ['privacy', 'Privacy & data', 'Access', 'Policies, consent and deletion requests'],
 ] as const;

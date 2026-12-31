@@ -39,3 +39,11 @@
   .admin-rail { display:grid;grid-template-columns:1fr 1fr }
   .admin-rail a { padding:.48rem; white-space:normal }
 }
+.ops-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; font-size:.9rem }
+.ops-row + .ops-row { border-top:1px solid var(--border); padding-top:.7rem }
+.ops-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:1rem }
+.ops-grid input[type=number] { width:100%; padding:.65rem; color:var(--text); background:var(--bg-input); border:1px solid var(--border); border-radius:6px }
+.ops-chart { padding:1rem; background:var(--bg-card); border-radius:8px }
+.ops-chart svg { width:100%; height:110px; background:repeating-linear-gradient(transparent 0 26px,var(--border) 26px 27px) }
+.ops-chart polyline { stroke:var(--accent); fill:none; stroke-width:2; vector-effect:non-scaling-stroke }
+.ops-chart.memory polyline { stroke:var(--green) }

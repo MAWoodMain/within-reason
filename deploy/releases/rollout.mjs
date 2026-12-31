@@ -99,12 +99,23 @@ export function controller(s, host, save) {
       }
       host.ensure(job.to);
       host.ensure(job.from);
+      if (!job.staged && job.to.standby && host.split && s.policy?.blueGreen !== false && !job.restore) {
+        commit('Prewarming lobby');
+        try { job.staged = await host.stage(job.to); }
+        catch {
+          // Previously updated services must also be rolled back.
+          job.changing = 'standby';
+          throw Error('Preflight failed');
+        }
+        commit('Standby ready');
+      }
       if (!host.call('lock').locked) return commit('Waiting for lobby activity to finish', false);
       job.swapping = true;
       commit('Switching lobby to ' + job.to.sha.slice(0, 10));
-      host.replace('lobby', job.to);
+      if (!job.staged) host.replace('lobby', job.to);
     }
     if (job.swapping) {
+      if (job.staged) host.promote(job.staged,job.to);
       let h;
       try { h = await host.ready(job.to.sha); } catch (error) {
         if (!job.restore) throw error;
@@ -140,7 +151,12 @@ export function controller(s, host, save) {
   }
   async function tick() {
     if (!s.job?.swapping) {
+      if (!s.job) host.recover?.(s.policy);
       const request = host.call('report', status());
+      if (JSON.stringify(s.policy)!==JSON.stringify(request.resilience)) {
+        s.policy = request.resilience;
+        save(s);
+      }
       const started = Date.now();
       await command(request.revision === s.revision ? request.action : undefined);
       // Never act on a snapshot taken before a potentially slow image pull.

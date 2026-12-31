@@ -1,3 +1,4 @@
+import { ResiliencePanel } from '../features/admin/ResiliencePanel.js';
 import { pages, adminLocation, adminPath } from '../features/admin/navigation.js';
 import '../features/admin/navigation.css';
 import { PrivacyAdmin } from './Privacy.js';
@@ -76,7 +77,7 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel;
   private tab = 'matches';
 
   private record(tab: string, item = '', replace = false) {
@@ -111,11 +112,14 @@ export class AdminPortal {
     this.detail.reset();
     this.archive.pendingDeleteMatchId = null;
     this.tab = tab;
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel) this.metricsView.destroy();
     this.metricsView = undefined;
     if (tab === 'infrastructure' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
+    } else if (tab === 'monitoring' || tab === 'backups') {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView = new ResiliencePanel(() => this.expireSession(), tab);
     } else if (tab === 'replays') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ReplayAnalysis(() => this.expireSession());
@@ -250,7 +254,7 @@ export class AdminPortal {
     this.live.reset();
     this.detail.reset();
     this.archive.reset();
-    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel) this.metricsView.destroy();
     this.metricsView = undefined;
     this.tab = 'matches';
     this.storageStats = null;

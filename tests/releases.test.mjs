@@ -225,3 +225,23 @@ test('after a frontend-only release use the physical lobby build for the next fu
   assert.equal(state.current.sha, 'all');
   assert.ok(!changes.includes('slot1-all'));
 });
+
+test('prewarms before locking, then promotes once without replacing busy slots', async () => {
+  const {host,changes,workers,state,tick} = fixture();
+  host.split = true;
+  state.current.parts = {core:'a'};
+  host.discover = async () => ({sha:'new',parts:{core:'b'},standby:true});
+  const call = host.call.bind(host);
+  host.call = (op,report) => ({...call(op,report),resilience:{blueGreen:true}});
+  host.stage = async () => { assert.equal(host.locked,false); changes.push('warm'); return 'id'; };
+  host.promote = (id,to) => { assert.equal(id,'id'); assert.ok(host.locked); host.replace('lobby',to); };
+  host.healthy = () => true;
+  host.waitService = async () => {};
+  host.waiting = true;
+  await tick(3);
+  assert.deepEqual(changes,['warm']);
+  host.waiting = false;
+  await tick();
+  assert.deepEqual(changes,['warm','lobby-new','slot2-new']);
+  assert.equal(workers[0].build,'old');
+});

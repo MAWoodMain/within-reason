@@ -9,7 +9,7 @@ The [replay service](../server/src/services/replay.ts) parses uploaded recording
 - A frontend outage interrupts page loads and installers. Existing lobby connections and matches can continue.
 - A lobby outage interrupts API requests and WebSockets. The gateway and frontend remain available. Active workers retain their UDP sockets. Waiting rooms recover from private checkpoints on worker deployments.
 - A replay outage delays uploads, archive reads and completion processing. Never delete pending control records to release capacity.
-- The gateway remains a single ingress. A future standby lobby must acquire the existing admission lock before accepting traffic. Never direct traffic to two active writers.
+- The gateway remains a single ingress. The [standby lobby](RESILIENCE.md) waits for exclusive promotion before opening databases. Never direct traffic to two active writers.
 
 Use the [rolling deployment guide](ROLLING_UPDATES.md) and [scaling settings](WORKER_SCALING.md) for operator controls. Keep the network owner stable and reserve internal loopback ports 18453 and 18454. Only the infrastructure controller needs host Docker access.
 

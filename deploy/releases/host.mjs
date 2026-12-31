@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, unlinkSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const repo = 'ghcr.io/mawoodmain/within-reason';
@@ -30,7 +30,7 @@ export function identify(ref) {
   const labels = image.Config.Labels;
   const parts = Object.fromEntries(['core','replay','frontend'].map(k => [k, labels['wr.' + k]]));
   if (labels['wr.services'] === '1' && Object.values(parts).every(v => /^[a-f0-9]{64}$/.test(v))) {
-    return { sha, digest, parts };
+    return { sha, digest, parts, standby: labels['wr.standby'] === '1' };
   }
   return { sha, digest };
 }
@@ -141,7 +141,66 @@ export function host() {
     return JSON.parse(docker(['exec','-i',lobby,'node','--input-type=module','-e',probe],
       JSON.stringify({ operation, report })));
   }
+  // A Compose one-off avoids reconciling or stopping the active service.
+  // Use container IDs through promotion so a resumed journal can distinguish
+  // the two processes even after the stable Unraid name has changed hands.
+  const warm = lobby + '-standby';
+  const idOf = name => docker(['ps','-aq','--no-trunc','--filter','name=^/'+name+'$']);
+  const removeLobby = id => {
+    if (!id || !/^[a-f0-9]{64}$/.test(id)) throw Error('Missing lobby');
+    docker(['stop','-t','30',id],undefined,45000);
+    docker(['rm',id]);
+  };
+  const failures = new Map();
   return {
+    async stage(release) {
+      const file = '/state/standby.json';
+      const config = structuredClone(stack);
+      config.services.lobby.image = release.digest;
+      const existing = idOf(warm);
+      if (existing) {
+        const owner = docker(['inspect','-f','{{index .Config.Labels "wr.standby.owner"}}',existing]);
+        if (owner !== stack.name) throw Error('Occupied standby name');
+        removeLobby(existing);
+      }
+      persist(file, config);
+      let id;
+      try { id = docker(['compose','-p',stack.name,'-f',file,'run','-d','--no-deps','--pull','never',
+        '--name',warm,'--label','wr.standby.owner='+stack.name,'-e','WR_STANDBY=1','lobby'],undefined,60000); } finally { unlinkSync(file); }
+      if (!id || id !== idOf(warm)) throw Error('Invalid candidate');
+      for (let i=0;i<40;i++) {
+        await wait(500);
+        try { docker(['exec',id,'test','-f','/tmp/wr-ready']); return id; } catch {}
+      }
+      removeLobby(id);
+      throw Error('Standby unavailable');
+    },
+    promote(id,release) {
+      const old = idOf(lobby);
+      if (old !== id) {
+        if (!id || idOf(warm)!==id) throw Error('Standby missing');
+        docker(['exec',id,'test','-f','/tmp/wr-ready']);
+        if (old) removeLobby(old);
+        docker(['rename',id,lobby]);
+      }
+      stack.services.lobby.image = release.digest;
+      persist(stackFile, stack);
+      docker(['update','--restart','unless-stopped',id]);
+      docker(['exec',id,'touch','/tmp/wr-promoted']);
+      serviceTime = 0;
+    },
+    recover(policy) {
+      if (!split || !policy?.autoRecover) { failures.clear(); return; }
+      for (const {role,state} of serviceStatus()) {
+        if (role==='lobby' && !policy.persistRooms) continue;
+        if (state!=='unhealthy') { failures.delete(role); continue; }
+        const now = Date.now();
+        if (!failures.has(role)) failures.set(role,now);
+        if (now-failures.get(role)<60000) continue;
+        failures.set(role,now+540000);
+        if (inspect(role).state==='unhealthy') docker(['restart','-t','30',stack.services[role].container_name],undefined,45000);
+      }
+    },
     count, call, discover, inventory, change, split, healthy, serviceStatus,
     async waitService(role, release) {
       const end = Date.now() + 90000;
@@ -164,7 +223,11 @@ export function host() {
       serviceTime = 0;
       const config = stack.services[service];
       config.image = release.digest;
-      if (service === 'lobby') config.environment.WR_UPDATE_UNTIL = String(Date.now() + 240000);
+      if (service === 'lobby') {
+        config.environment.WR_UPDATE_UNTIL = String(Date.now() + 240000);
+        const id = idOf(lobby);
+        if (id && docker(['inspect','-f','{{index .Config.Labels "wr.standby.owner"}}',id])===stack.name) removeLobby(id);
+      }
       persist(stackFile, stack);
       docker(['compose','-p',stack.name,'-f',stackFile,'up','-d','--no-deps','--pull','never',
         '--force-recreate',service], undefined, 60000);

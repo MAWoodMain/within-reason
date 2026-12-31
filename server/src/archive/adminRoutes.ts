@@ -78,6 +78,7 @@ export interface AdminRoutesDeps {
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence'>;
   workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
+  resilience?: import('../orchestrator/resilience.js').Resilience;
   infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;
   maintenance: import('express').RequestHandler;
   adminToken: string;
@@ -964,8 +965,19 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     const request = deps.infrastructure.reportRelease(req.body);
     if (!request) return res.sendStatus(400);
     const { revision, settings } = deps.infrastructure.snapshot();
-    return res.json({ ...request, pool: { ...deps.workerPool?.poolSnapshot(), revision,
+    return res.json({ ...request, resilience: deps.resilience?.policy, pool: { ...deps.workerPool?.poolSnapshot(), revision,
       maximum: settings.maxGameServers, policy: settings.scaling } });
+  });
+  adminRouter.all('/resilience', (req,res) => {
+    if (!deps.resilience) return res.sendStatus(404);
+    try {
+      if (req.method === 'POST') {
+        if (!req.is('application/json')) return res.sendStatus(415);
+        const status = deps.resilience.change(req.body, deps.accounts?.current(req)?.id ?? 'Admin token');
+        if (status !== 200) return res.sendStatus(status);
+      } else if (req.method !== 'GET') return res.sendStatus(405);
+      return res.json(deps.resilience.snapshot());
+    } catch { return res.sendStatus(503); }
   });
   adminRouter.get('/infrastructure', (_req, res) => {
     res.json(infrastructureStatus());

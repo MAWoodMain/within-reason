@@ -7,6 +7,7 @@ Open **Admin portal** from the room browser. Use the navigation rail or the comp
 | Activity | /admin/matches and /admin/replays |
 | Insights | /admin/players, /admin/campaigns and /admin/td |
 | Operations | /admin/infrastructure for [workers](WORKER_SCALING.md) and /admin/releases for [deployments](ROLLING_UPDATES.md) |
+| Recovery | /admin/monitoring and /admin/backups for [alerts and recovery](RESILIENCE.md) |
 | Access | /admin/accounts and /admin/privacy on account-enabled servers |
 
 Select a match or player to open their own page. Match filters and the page offset travel with the link. Treat links containing player names and internal identifiers as private. Credentials never belong in the URL.

@@ -215,3 +215,4 @@ LABEL org.opencontainers.image.title="within-reason" \
       org.opencontainers.image.source="https://github.com/MAWoodMain/within-reason"
 
 CMD ["node", "/app/server/dist/src/index.js"]
+LABEL wr.standby="1"
