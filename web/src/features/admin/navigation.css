@@ -47,3 +47,10 @@
 .ops-chart svg { width:100%; height:110px; background:repeating-linear-gradient(transparent 0 26px,var(--border) 26px 27px) }
 .ops-chart polyline { stroke:var(--accent); fill:none; stroke-width:2; vector-effect:non-scaling-stroke }
 .ops-chart.memory polyline { stroke:var(--green) }
+.admin-portal .admin-menu { display:none }
+@media(max-width:960px) {
+  .admin-portal .admin-menu { display:block; width:100%; min-height:44px }
+  .admin-menu[aria-expanded=false] + .admin-rail { display:none }
+  .admin-portal .admin-version { gap:.5rem }
+  .admin-rail a { min-height:44px; align-content:center }
+}

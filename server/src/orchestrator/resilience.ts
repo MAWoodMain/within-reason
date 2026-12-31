@@ -95,10 +95,13 @@ export class Resilience {
       try { return {file,verified:true,maximum:this.read(file).settings.maxGameServers}; }
       catch { return {file,verified:false}; }
     });
+    const start = Number(this.db.prepare('SELECT min(t) AS first FROM samples').get()?.first ?? Date.now());
+    const interval = Math.max(1, Math.ceil((Date.now()-start)/(144*60000))) * 60000;
     return {policy:this.policy,revision:this.revision,capacityRevision:this.infra.snapshot().revision,backups,
       alerts:this.db.prepare('SELECT * FROM alerts ORDER BY since DESC').all(),
+      latest:this.db.prepare('SELECT * FROM samples ORDER BY t DESC LIMIT 1').get(),
       samples:this.db.prepare(`SELECT max(t) t, max(load) load, max(memory) memory, max(rss) rss, max(games) games
-        FROM samples GROUP BY samples.t / ? ORDER BY t`).all(this.policy.days*600000)};
+        FROM samples GROUP BY samples.t / ? ORDER BY t`).all(interval)};
   }
   change(body:Record<string,any>,actor:string) {
     if (!body || body.revision!==this.revision) return 409;

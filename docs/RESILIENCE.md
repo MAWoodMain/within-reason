@@ -1,6 +1,6 @@
 # 🛟 Monitoring and recovery
 
-On a split worker deployment, open **Admin → Monitoring** for a one-minute sample of host memory, one-minute load relative to available CPUs, lobby RSS and reserved slots. The charts show peaks over the retention window (7 days by default). Load includes waiting tasks and can exceed 100%. A missing lobby cannot collect samples or serve the dashboard. Use independent host monitoring for complete outages.
+On a split worker deployment, open **Admin → Monitoring** for a one-minute sample of host memory, one-minute load relative to available CPUs, lobby RSS and reserved slots. The cards show the latest sample. The charts show peaks over the retention window (7 days by default). Load includes waiting tasks and can exceed 100%. A missing lobby cannot collect samples or serve the dashboard. Use independent host monitoring for complete outages.
 
 The panel shows active alerts for 90% memory or load by default, late controller reports, failed releases, unhealthy services and backup failures. Acknowledge an alert to mark it seen. It clears on a healthy sample and a recurrence requires new acknowledgement. Alerts stay in the panel.
 

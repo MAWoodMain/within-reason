@@ -4,7 +4,7 @@ import { buildStatCard } from './summary.js';
 type Sample = {t:number;load:number;memory:number;rss:number;games:number};
 type Status = {
   revision:number; capacityRevision:number; policy:Record<string,boolean|number>;
-  samples:Sample[]; alerts:{name:string;since:number;ack:number}[];
+  latest?:Sample; samples:Sample[]; alerts:{name:string;since:number;ack:number}[];
   backups:{file:string;verified:boolean;maximum:number}[];
 };
 const hint = (text:string)=>el('p',{className:'field-hint',text});
@@ -65,14 +65,15 @@ export class ResiliencePanel {
     const monitoring = this.tab==='monitoring';
     this.content.replaceChildren();
     if (monitoring) {
-      const latest = s.samples.at(-1);
+      const latest = s.latest ?? s.samples.at(-1);
       if (latest) {
         this.content.append(el('div',{className:'admin-live-stats-grid'},
           buildStatCard('Load per CPU',latest.load+'%'),buildStatCard('Host memory',latest.memory+'%'),
           buildStatCard('Lobby memory',latest.rss+' MiB'),buildStatCard('Game slots in use',String(latest.games))));
         const history = panel('Resource history');
         history.append(hint('Peak readings over the last '+policy.days+' days · Collected every minute'),
-          el('div',{className:'ops-grid'},chart(s.samples,'load'),chart(s.samples,'memory')));
+          s.samples.length > 1 ? el('div',{className:'ops-grid'},chart(s.samples,'load'),chart(s.samples,'memory'))
+            : hint('Collecting readings for the first chart interval…'));
         this.content.append(history);
       }
       const alerts = panel('Active alerts');

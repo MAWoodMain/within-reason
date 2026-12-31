@@ -467,6 +467,10 @@ export class AdminPortal {
     }
 
     const tabs = el('nav', { className: 'admin-rail', attrs: { 'aria-label': 'Admin views' } });
+    const menu = el('button', { className:'admin-menu btn btn-secondary', text:'Browse admin pages ▾',
+      attrs:{ type:'button', 'aria-expanded':'false', 'aria-controls':'admin-sections' } });
+    tabs.id = 'admin-sections';
+    menu.onclick = () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
     let group = '';
     for (const [id, label, section] of pages) {
       if (!this.accountsEnabled && (id === 'accounts' || id === 'privacy')) continue;
@@ -481,7 +485,7 @@ export class AdminPortal {
       tabs.append(tab);
     }
     const content = el('div', { className: 'admin-page' });
-    container.append(el('div', { className: 'admin-workspace' }, tabs, content));
+    container.append(el('div', { className: 'admin-workspace' }, menu, tabs, content));
     if (this.metricsView) {
       content.append(this.metricsView.root);
       this.root.append(container);

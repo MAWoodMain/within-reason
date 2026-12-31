@@ -1,6 +1,6 @@
 # 🧭 Administration
 
-Open **Admin portal** from the room browser. Use the navigation rail or the compact links on mobile. Every page supports bookmarks, refresh and browser Back and Forward. An admin session is required even for a direct link.
+Open **Admin portal** from the room browser. Use the navigation rail or the Browse admin pages menu on mobile. Every page supports bookmarks, refresh and browser Back and Forward. An admin session is required even for a direct link.
 
 | Area | Pages |
 | --- | --- |
