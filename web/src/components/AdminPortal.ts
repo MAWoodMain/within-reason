@@ -20,6 +20,7 @@ import { clearChildren, el } from '../dom.js';
 import { buildStorageBar, buildAnalyticsStrip, deploymentPanel } from '../features/admin/summary.js';
 import { MatchDetail } from '../features/admin/MatchDetail.js';
 import { LiveLobbies } from '../features/admin/LiveLobbies.js';
+import { InfrastructurePanel } from '../features/admin/InfrastructurePanel.js';
 import { ReplayAnalysis } from '../features/admin/ReplayAnalysis.js';
 import { ArchiveList } from '../features/admin/ArchiveList.js';
 
@@ -73,14 +74,17 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel;
   private tab = 'matches';
 
   private switchTab(tab: string, player?: string): void {
     this.tab = tab;
-    if (this.metricsView instanceof ReplayAnalysis) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel) this.metricsView.destroy();
     this.metricsView = undefined;
-    if (tab === 'replays') {
+    if (tab === 'infrastructure') {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView = new InfrastructurePanel(() => this.expireSession());
+    } else if (tab === 'replays') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ReplayAnalysis(() => this.expireSession());
     } else if (tab === 'accounts' || tab === 'privacy') {
@@ -218,7 +222,7 @@ export class AdminPortal {
     this.live.reset();
     this.detail.reset();
     this.archive.reset();
-    if (this.metricsView instanceof ReplayAnalysis) this.metricsView.destroy();
+    if (this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel) this.metricsView.destroy();
     this.metricsView = undefined;
     this.tab = 'matches';
     this.storageStats = null;
@@ -432,6 +436,7 @@ export class AdminPortal {
     for (const [id, text] of [
       ['matches', 'Matches & Telemetry'],
       ['replays', 'Replay analysis'],
+      ['infrastructure', 'Infrastructure'],
       ['players', 'Players'],
       ['campaigns', 'Campaign balance'],
       ['td', 'TD Leaderboard'],

@@ -730,6 +730,23 @@ describe('RoomManager multi-lobby support', () => {
   });
 
   describe('5. Empty inactive room idle cleanup (15m)', () => {
+    it('keeps existing idle deadlines and uses live settings on the next disconnect', () => {
+      vi.useFakeTimers();
+      const rm = track(new RoomManager({ lobbyIdleTimeoutMs: 900_000 }));
+      const room = rm.createCustomRoom(makeCustomRoomOptions({ title: 'Live settings' }));
+      const disconnect = () => {
+        rm.setMemberConnected(room.roomId, room.memberId, true);
+        rm.setMemberConnected(room.roomId, room.memberId, false);
+      };
+      disconnect();
+      rm.setLobbyTimeouts(60_000, 10_000);
+      vi.advanceTimersByTime(60_000);
+      expect(rm.hasRoom(room.roomId)).toBe(true);
+      disconnect();
+      vi.advanceTimersByTime(60_000);
+      expect(rm.hasRoom(room.roomId)).toBe(false);
+    });
+
     it('expires empty IDLE/STOPPED room after 15m, cancels on reconnect, and never expires while active', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-12-20T15:00:00.000Z'));

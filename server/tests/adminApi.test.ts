@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 
 import type {
+  InfrastructureStatus,
   AdminAnalyticsSummary,
   AdminMatchDetailResponse,
   AdminMatchesListResponse,
@@ -292,7 +293,7 @@ describe('Admin API & Player Interview Endpoints', () => {
     const low = pool.reserve('low')!;
     const mid = pool.reserve('mid')!;
     const high = pool.reserve('high')!;
-    const result = await (await write()).json();
+    const result = await (await write()).json() as InfrastructureStatus;
     expect(result).toMatchObject({ revision: 1, settings, capacity: { inUse: 3, available: 0 } });
     expect(result.history).toHaveLength(1);
     expect(JSON.stringify(result)).not.toContain('test-admin');
@@ -304,7 +305,7 @@ describe('Admin API & Player Interview Endpoints', () => {
     expect(pool.getReservation('high')?.attemptId).toBe(high.attemptId);
     expect((await write({ maxGameServers: 3 }, 1)).status).toBe(200);
     expect(pool.reserve('next')?.port).toBe(mid.port);
-    expect((await (await fetch(url, { headers })).json()).history).toHaveLength(2);
+    expect((await (await fetch(url, { headers })).json() as InfrastructureStatus).history).toHaveLength(2);
   });
 
   it('requires an idle interval, serializes admission and expires a lost update lease', async () => {

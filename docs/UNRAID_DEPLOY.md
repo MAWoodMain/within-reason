@@ -45,7 +45,7 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 | `WITHIN_REASON_DIAGNOSTICS_TOKEN` | Disabled by default | Separate random secret for 30-day read-only summaries. Use at least 32 characters and enable Password Mask. |
 | `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | Disabled by default | Independent secret for trusted internal match investigations. Keep it out of external tools. |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling budget (in GiB) for the match archive stored at `/data/match-archive` inside `/data` (evicts oldest eligible unpinned matches first) |
-| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Maximum concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Host ceiling and default for concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to a connected player with Can host after an unexpected disconnect |
 
@@ -192,6 +192,19 @@ For [censored Last Toll downloads](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#full-c
 
 For restricted reporting, use a separate environment containing only the service URL and the diagnostics summary credential. Check with `npm run fetch:matches -- --summary --mode td`. A suppressed result means there are too few matches to report. Check any export for identifiability before sharing it. Granting access to the operator token, archives or raw logs defeats this separation.
 
+## Live server settings
+
+Open **Admin → Infrastructure** to see current reservations, available slots, host load and memory. The panel refreshes every ten seconds. Host readings may include other containers. They do not trigger automatic scaling.
+
+1. Provision a safe UDP range once. With `WITHIN_REASON_MAX_GAME_SERVERS=5` and base port 8452, publish and forward UDP 8452–8456. The default ceiling of one allows one match. Raising that ceiling requires host configuration and a restart while idle.
+2. Set **Concurrent games** between one and the host ceiling. With three reservations, lowering the limit to two leaves all three intact. The next start is allowed when only one remains. The public capacity count includes draining games. Servers start on demand.
+3. Set **Idle lobby** (1–1440 minutes) and **Host reconnect** (1–3600 seconds). Existing timers finish on their original schedule. New timers use the saved values.
+4. Select **Apply changes**. Values equal to the host default follow subsequent host changes. **Use host defaults** stages removal of all overrides until you apply. If someone else saved first, reload settings before editing again.
+
+The single lobby stores overrides and the audit history in `infrastructure.sqlite` beside the match archive directory. Preserve it in backups. The panel shows the latest 20 changes with an account ID or shared admin access method. A smaller host ceiling caps an existing override until capacity is restored or settings are saved again.
+
+**Container updates still stop matches.** Wait until the server is idle. These controls change admission within the running lobby. They do not move matches between processes.
+
 ## 6. Updating the Container & Verifying Admin Telemetry
 
 If you use the [Within Reason Updater](../unraid/README.md#everyday-use), select **Check & update now** to check the registry and switch when idle. Follow the live status until the replacement passes verification. Avoid using the Docker update action while the plugin is working.
@@ -202,7 +215,7 @@ For containers managed manually, follow these steps.
 2. In Unraid WebGUI → **Docker**:
    - Click **Check for Updates**.
    - On the `within-reason` row, click **apply update** and wait for `"The command finished successfully!"`.
-3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_ARCHIVE_MAX_GB`, or multi-lobby settings (`WITHIN_REASON_MAX_GAME_SERVERS`, `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES`, `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
+3. To add or rotate `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_ARCHIVE_MAX_GB`, or host defaults and port ceiling (`WITHIN_REASON_MAX_GAME_SERVERS`, `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES`, `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS`), click `within-reason` → **Edit**, update the variable, click **Apply**, and wait for recreation.
 4. Open `https://play.example.com/#admin` to monitor **Live Lobbies** (server pool capacity, system CPU/RAM/RSS/replay buffer, waiting & active rooms, and emergency **Stop Match** / **Close Lobby** controls) as well as archived match telemetry, or verify the live Admin API from your workstation (after setting `WITHIN_REASON_URL` and `WITHIN_REASON_ADMIN_TOKEN` in your shell env or git-ignored `.env.local`):
    ```bash
    node scripts/fetch-admin-report.mjs --storage

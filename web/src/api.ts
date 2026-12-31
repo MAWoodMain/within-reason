@@ -1,4 +1,6 @@
 import type {
+  InfrastructureChange,
+  InfrastructureStatus,
   AdminAnalyticsSummary,
   AdminDeploymentVersion,
   AdminLiveRoomsResponse,
@@ -1197,4 +1199,14 @@ export async function accountRequest<T>(
     body: body ? JSON.stringify(body) : undefined,
   });
   return parseJsonResponse<T>(response);
+}
+
+export async function adminInfrastructure(signal: AbortSignal, change?: InfrastructureChange) {
+  const response = await fetch('/api/admin/infrastructure', {
+    signal, credentials: 'same-origin', cache: 'no-store',
+    ...(change && {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change),
+    }),
+  });
+  return parseJsonResponse<InfrastructureStatus>(response);
 }

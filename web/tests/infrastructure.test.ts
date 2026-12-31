@@ -1,0 +1,47 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { InfrastructurePanel } from '../src/features/admin/InfrastructurePanel.js';
+import { type FakeNode, createFakeDom, collectText, flushMicrotasks, findNodes } from './fixtures/admin.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('shows draining capacity and saves changes and resets with the displayed revision', async () => {
+  createFakeDom();
+  const defaults = { maxGameServers: 4, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60 };
+  const settings = { ...defaults, maxGameServers: 2 };
+  let revision = 1;
+  const writes: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
+    expect(url).toBe('/api/admin/infrastructure');
+    if (init?.method === 'PUT') {
+      writes.push(JSON.parse(String(init.body)));
+      revision++;
+    }
+    return new Response(JSON.stringify({
+      defaults, settings, overrides: {}, revision, history: [],
+      capacity: { inUse: 3, available: 0, basePort: 8452, maxPort: 8455 },
+      system: { loadAvg1m: 1, cpuCount: 4, totalMemBytes: 100, freeMemBytes: 20, processRssBytes: 40 },
+    }));
+  }));
+  const panel = new InfrastructurePanel(vi.fn());
+  const root = panel.root as unknown as FakeNode;
+  try {
+    await flushMicrotasks();
+    expect(collectText(root)).toContain('Draining');
+    const form = findNodes(root, node => node.tagName === 'FORM')[0]!;
+    const input = findNodes(form, node => node.tagName === 'INPUT')[0]!;
+    expect(input.value).toBe('2');
+    input.value = '3';
+    form.dispatch('input');
+    form.dispatch('submit', { preventDefault() {} });
+    await flushMicrotasks();
+    expect(writes[0]).toEqual({ revision: 1, settings: { ...settings, maxGameServers: 3 } });
+    findNodes(form, node => node.textContent === 'Use host defaults')[0]!.click();
+    expect(input.value).toBe('4');
+    expect(writes).toHaveLength(1);
+    form.dispatch('submit', { preventDefault() {} });
+    await flushMicrotasks();
+    expect(writes[1]).toEqual({ revision: 2, settings: null });
+  } finally {
+    panel.destroy();
+  }
+});

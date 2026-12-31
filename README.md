@@ -71,6 +71,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 
 | Feature | What Within Reason adds |
 | :--- | :--- |
+| **🎛️ [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings)** | Admins can change concurrent game limits and lobby timeouts without interrupting current games. |
 | **⏪ [Time-Travel Replay Resume](#time-travel-replay-resume)** | Upload a `.sdfz` file or paste a BAR replay link. Pick a moment, assign commanders to friends or bots and play out a different ending. |
 | **📖 [Field guide](docs/FIELD_GUIDE.md)** | Inspect models in 3D, play sounds, read faction stories and compare up to four units or buildings from the lobby browser. |
 | **🧭 [Campaign objectives](docs/ORDER_OF_THE_LAST_TOLL.md#the-forty-first-answer)** | Follow the numbered markers, share targets with your partner and check the next order as the battle changes. |
@@ -542,7 +543,7 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 | `WITHIN_REASON_ACCOUNTS_DB` | `/data/accounts.sqlite` (Docker) | Persistent account and session database |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling match archive budget in GiB. See [retention and pinning](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#diagnostic-and-feedback-retention). |
 | `WITHIN_REASON_METRICS_DB_PATH` | `/data/metrics.sqlite` (Docker) | Persistent gameplay metrics independent of archive size eviction |
-| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Max concurrent `spring-dedicated` matches. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Host ceiling for concurrent `spring-dedicated` matches. Set a lower live limit in Admin → Infrastructure. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies expire automatically |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers to an eligible connected player after an unexpected disconnect |
 | `TRUST_PROXY` | `1` (Docker) | Trust reverse-proxy `X-Forwarded-*` headers for rate limiting & `Secure` cookies |

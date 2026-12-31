@@ -2,6 +2,12 @@
 
 For a system diagram, see [Architecture](../README.md#-architecture). Start with the workflow below that matches the behavior you want to change.
 
+## Runtime capacity
+
+[Infrastructure](../server/src/orchestrator/infrastructure.ts) stores one revision per settings change. The [admin panel](../web/src/features/admin/InfrastructurePanel.ts) reads and updates it through authenticated GET and PUT requests to `/api/admin/infrastructure`. Writes include the last observed revision. A stale revision returns 409. [Server startup](../server/src/index.ts) binds the policy to local admission and lobby timers. [ServerPool](../server/src/orchestrator/serverPool.ts) checks the limit synchronously before claiming a UDP port.
+
+This is a single-writer design. [Runtime settings](../shared/src/contracts/lobby.ts) describe desired capacity separately from reservations. Before independent lobby deployments, move ownership of admission, active leases and process supervision to a persistent manager. Reconcile active attempts and results before admitting new work. Keep the existing shutdown and maintenance guards until that handoff is tested.
+
 ## Public replay analysis
 
 The [strategy library](STRATEGY_LIBRARY.md) separates the [operator worker](../scripts/public-replays/collect.py), [server analysis and storage](../server/src/strategy/), [machine client](../scripts/strategy-library.mjs) and [browser](../web/src/components/StrategyLibrary.ts). It uses its own credential scopes and database, independent of hosted matches.

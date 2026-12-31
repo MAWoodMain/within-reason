@@ -304,7 +304,7 @@ export class LiveLobbies {
     const usedMemBytes = Math.max(0, system.totalMemBytes - system.freeMemBytes);
     const portRangeText =
       capacity.total > 0
-        ? capacity.total === 1
+        ? capacity.basePort === capacity.maxPort
           ? `UDP ${capacity.basePort}`
           : `UDP ${capacity.basePort}–${capacity.maxPort}`
         : '—';

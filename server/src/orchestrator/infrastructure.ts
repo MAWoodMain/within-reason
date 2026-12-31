@@ -74,5 +74,5 @@ export class Infrastructure {
     return 200;
   }
 
-  close() { this.db.close(); }
+  close() { if (this.db.isOpen) this.db.close(); }
 }

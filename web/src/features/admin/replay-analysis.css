@@ -94,7 +94,7 @@
 }
 
 .ra-settings label { display: grid; gap: .4rem; }
-.ra-settings .input { width: 100%; min-width: 0; }
+.ra-dashboard form .input { width: 100%; min-width: 0; }
 .ra-settings label:first-child {
   display: flex;
   align-items: center;
@@ -110,7 +110,7 @@
 .ra-dashboard time { color: var(--text-muted); font-size: .8rem; }
 .ra-dashboard .ra-error { color: #ff8ba4; }
 
-.ra-settings[hidden], .ra-dashboard p:empty { display: none; }
+.ra-dashboard form[hidden], .ra-dashboard p:empty { display: none; }
 .ra-columns > * { min-width: 0; }
 
 @media (min-width: 801px) {
