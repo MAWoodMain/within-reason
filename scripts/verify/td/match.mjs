@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import dgram from 'node:dgram';
+import { parseAutohostPacket } from '../../../server/dist/src/orchestrator/autohostUdp.js';
+import { parseDirector } from '../../../server/dist/src/games/director.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { linkReadOnlyTree, linkReadOnlyDataDir } from '../assets.mjs';
@@ -90,6 +93,7 @@ export function scanInfologErrors(infolog) {
  * Shared sandbox runner for headless Recoil TD scenarios.
  */
 export async function runHeadlessTdMatch({
+  verifyDirector = false,
   scenarioId,
   label,
   observerFileName,
@@ -112,6 +116,8 @@ export async function runHeadlessTdMatch({
     nullAiVersion,
   } = env;
 
+  const host = verifyDirector ? dgram.createSocket('udp4') : null;
+  let sendPause, directorSeen = false;
   const runDir = path.join(sandboxBaseDir, `${scenarioId}-${Date.now()}`);
   fs.mkdirSync(path.join(runDir, 'games'), { recursive: true });
 
@@ -251,7 +257,7 @@ export async function runHeadlessTdMatch({
       '    [PLAYER0]',
       '    {',
       '        Name=TDVerifier;',
-      '        Spectator=1;',
+      verifyDirector ? '        Spectator=0; Team=0;' : '        Spectator=1;',
       '    }',
       ...teamSections,
       '    [ALLYTEAM0]',
@@ -274,13 +280,30 @@ export async function runHeadlessTdMatch({
       '',
     ].join('\n');
 
+    if (host) {
+      await new Promise((resolve, reject) => {
+        host.once('error', reject);
+        host.bind(0, '127.0.0.1', resolve);
+      });
+      host.on('message', (packet, peer) => {
+        const event = parseAutohostPacket(packet);
+        if (event?.type === 'GAME_LUAMSG' && parseDirector(event.data,'manual')?.paused) {
+          directorSeen = true;
+          clearInterval(sendPause);
+        }
+        if (!sendPause) sendPause = setInterval(() => {
+          host.send('/forcestart', peer.port, '127.0.0.1');
+          host.send('/luarules wrd 0 0 0 pause', peer.port, '127.0.0.1');
+        }, 500);
+      });
+    }
     const scriptPath = path.join(runDir, 'verify_script.txt');
     fs.writeFileSync(scriptPath, scriptTxt, 'utf8');
     // The observer can go quiet after TDV_ALL_DONE. Flush info-level messages
     // immediately so the poller sees completion even without another log write.
     fs.writeFileSync(
       path.join(runDir, 'springsettings.cfg'),
-      'LogFlushLevel = 0\nSound = 0\n',
+      'LogFlushLevel = 0\nSound = 0\n' + (host ? 'AutohostPort = '+host.address().port+'\n' : ''),
       'utf8',
     );
 
@@ -363,8 +386,10 @@ export async function runHeadlessTdMatch({
       ? fs.readFileSync(infologPath, 'utf8')
       : combinedStd;
 
-    return { runDir, elapsedSec, timedOut, spawnError, infolog, composedZipPaths };
+    return { directorSeen, runDir, elapsedSec, timedOut, spawnError, infolog, composedZipPaths };
   } finally {
+    clearInterval(sendPause);
+    host?.close();
     if (!keepSandbox) {
       fs.rmSync(runDir, { recursive: true, force: true });
     }

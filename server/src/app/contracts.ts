@@ -71,6 +71,8 @@ export interface MatchControllerContext {
 export interface MatchController {
   startMatch(ctx: MatchControllerContext): Promise<void>;
   stopMatch(roomId: string): Promise<void>;
+  readDirector?(room: string): import('@within-reason/shared').DirectorSample | undefined;
+  tuneDirector?(room: string, request: import('@within-reason/shared').DirectorRequest): boolean;
   forceStartMatch?(roomId: string): Promise<void>;
   addLiveSpectator?(
     roomId: string,

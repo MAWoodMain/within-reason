@@ -175,7 +175,7 @@ local function familyPreview(catalog, root, hpMult, bountyMult)
 	return hp, reward, table.concat(children, " > "), mathMax(1, totalBodies)
 end
 
-local function buildWavePlan(wave, catalog, unitDefNames)
+local function buildWavePlan(wave, catalog, unitDefNames, directorPercent)
 	if not catalog then
 		return nil
 	end
@@ -183,6 +183,7 @@ local function buildWavePlan(wave, catalog, unitDefNames)
 	local diff = catalog.difficulty or { hpMult = 1.0, bountyMult = 1.0 }
 	local balance = catalog.classicBalance
 	local hpMult = computeWaveHpMult(wave, diff.hpMult, balance and balance.lateGrowth)
+	if directorPercent and directorPercent ~= 100 then hpMult = hpMult * directorPercent / 100 end
 	local countMult = computeWaveCountMult(wave)
 	local bountyMult = computeWaveBountyMult(wave, diff.bountyMult)
 	if balance and wave >= 20 and wave <= 30 then

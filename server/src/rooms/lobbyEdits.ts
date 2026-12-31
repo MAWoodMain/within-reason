@@ -264,6 +264,9 @@ export function setModOptions(
   }
   next = normalizeModeOptions(custom.gameMode, next, updates, 'edit');
   if (custom.gameMode === 'td') {
+    if (!member.isHost && next.td_director !== (custom.modOptions.td_director ?? 'off')) {
+      throw new RoomError('FORBIDDEN', 'Only the host can change the live director', 403);
+    }
     if (!member.isHost && next.td_sabotage !== (custom.modOptions.td_sabotage ?? '0')) {
       throw new RoomError('FORBIDDEN', 'Only the host can change sabotage', 403);
     }

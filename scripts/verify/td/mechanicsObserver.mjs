@@ -273,7 +273,12 @@ local function runBuildCheck()
     end
 end
 
+local directorVerified = false
 function gadget:GameFrame(frame)
+    if not directorVerified and Spring.GetGameRulesParam("td_director_status") == "100:0:1:1:0:0:pause:0:0" then
+        Spring.Echo("TDV_DIRECTOR_PAUSED")
+        directorVerified = true
+    end
     if done then return end
     local td = GG and GG.TD
     if not td then return end

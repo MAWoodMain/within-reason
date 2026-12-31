@@ -1112,3 +1112,29 @@ function widget:KeyPress(key, mods, isRepeat)
 
 	return false
 end
+
+-- The director is optional. Never let client reports control the simulation.
+do
+	local last
+	function widget:TextCommand(cmd)
+		if cmd == "directorstop" and Spring.GetGameRulesParam("td_director_status") then
+			spSendLuaRulesMsg("td_director_stop")
+			return true
+		end
+	end
+	function widget:GameFrame(frame)
+		if frame % 30 ~= 0 then return end
+		local read = Spring.GetGameRulesParam
+		local status = read("td_director_status")
+		if not status or (last == status and frame % 150 ~= 0) then return end
+		if last ~= status then
+			local hp, wave, _, paused, stopped, auto, why = status:match("^(%d+):(%d+):(%d+):(%d):(%d):(%d):(%w+)")
+			local mode = stopped == "1" and "stopped" or paused == "1" and "paused" or auto == "1" and "adaptive" or spGetModOptions().td_director == "observe" and "observe only" or "manual"
+			Spring.Echo("Live director (" .. mode .. ") " .. hp .. "% HP from wave " .. math.max(1, tonumber(wave)) .. " [" .. why .. "]. /directorstop freezes tuning.")
+			last = status
+		end
+		if Spring.IsReplay() or Spring.GetSpectatingState() then return end
+		spSendLuaRulesMsg(table.concat({"wrd1",frame,read("td_wave") or 0,read("td_lives") or 0,
+			read("td_max_lives") or 0,read("td_creeps_alive") or 0,read("td_state") or "PREP",status},":"))
+	end
+end

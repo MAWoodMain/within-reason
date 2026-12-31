@@ -653,6 +653,7 @@ describe('Tower Defense (TD) Server Mode, Co-op Launch Plan & tweakdefs9', () =>
       td_layout: 'spiral',
       td_variant: 'coop',
       td_sabotage: '0',
+      td_director: 'off',
       deathmode: 'neverend',
       td_mode: '1',
       globallos: '1',

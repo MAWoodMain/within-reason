@@ -55,6 +55,9 @@ export function applyTdRules(
   if (options.td_tower_evolutions !== undefined && !['0', '1'].includes(options.td_tower_evolutions)) {
     throw new RoomError('INVALID_MOD_OPTION', 'Tower evolutions must be on (1) or off (0)', 400);
   }
+  if (options.td_variant === 'versus' || !['observe', 'manual', 'adaptive'].includes(options.td_director)) {
+    options.td_director = 'off';
+  }
   options.td_sabotage = options.td_variant === 'versus' && options.td_sabotage === '1' ? '1' : '0';
   options.deathmode = 'neverend';
   options.td_mode = '1';
@@ -173,6 +176,7 @@ export function prepareTdUpdates(
   replaceAll = false,
 ): void {
   if (replaceAll && !Object.hasOwn(updates, 'td_variant')) next.td_variant = previous.td_variant ?? 'coop';
+  if (!Object.hasOwn(updates, 'td_director')) next.td_director = previous.td_director ?? 'off';
   if (!Object.hasOwn(updates, 'td_sabotage')) next.td_sabotage = previous.td_sabotage ?? '0';
   if (updates.td_prep_seconds == null && next.td_variant !== previous.td_variant) {
     next.td_prep_seconds = tdPrepSecondsDefault(next.td_variant);

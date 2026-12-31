@@ -82,6 +82,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
 | **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and approve maintenance requests. |
 | **🔔 [Operations notifications](docs/NOTIFICATIONS.md)** | Subscribe to incident alerts and scheduled health reports from the admin portal or CLI. |
+| **🎛️ [Live director](docs/LIVE_DIRECTOR.md)** | Share co-op Tower Defense wave stats or opt into manual or automatic enemy health adjustments. |
 | **🧪 [Development feedback](docs/DEVELOPMENT_FEEDBACK.md)** | Compare releases, investigate recurring failures and prepare reviewed GitHub issues. |
 | **🛟 [Monitoring and recovery](docs/RESILIENCE.md)** | Track live readings and trends, review alerts, prewarm lobby updates and restore server settings. |
 | **🧩 [Independent services](docs/SERVICE_DEPLOYMENT.md)** | Keep the website available during lobby restarts and process recordings separately from gameplay. |
@@ -303,6 +304,8 @@ For a first run, try **Serpentine → Quick 15 → Normal**. You start with **60
 - **Read the next wave.** Pick from 14 built-in towers. Save a spot for anti-air, and cover blind spots with a Sensor Beacon before cloaked enemies arrive.
 - **Rescue a bad wave.** EMP Strike stuns a crowd. Juno Pulse reveals cloaked enemies and slows them down. A well-timed cast can save the five lives a single boss would cost you.
 - **Set the pace.** Use Manual prep to plan together, or race the timer for an early-send bonus. Once you’ve beaten Quick 15, try Standard 30 or find out where your build breaks in Endless.
+
+In co-op, the host can choose **Live director** in Tower Defense Settings. It starts off. Observe only shares wave stats. Manual and Adaptive allow changes to enemy health two waves ahead. Any defender can type /directorstop to freeze the current target for the rest of the game. See the [director guide](docs/LIVE_DIRECTOR.md).
 
 ### Tower Defense Versus
 

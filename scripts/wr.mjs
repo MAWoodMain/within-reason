@@ -19,6 +19,8 @@ const help = `Within Reason CLI · v1
   wr notifications set --revision N [--schedule daily|weekly|off] [--hour UK_HOUR] [--escalate MINUTES]
     [--incidents on|off] [--recovery on|off] [--failures on|off] [--approvals on|off] [--releases on|off]
   wr reports [daily|weekly]
+  wr director list | watch | ACTION ATTEMPT --wave N --revision N
+    ACTION: pause, resume, manual, adaptive, easier, harder, ease10, raise10
   wr feedback status | feedback list [--before ID] | feedback show ID
   wr feedback set --revision N [--enabled on|off] [--cpu N] [--memory N] [--failures N] [--repeat N]
   wr feedback open|tracking|resolved|dismissed ID --revision N
@@ -108,6 +110,7 @@ async function login() {
   }
   throw Error('Code expired. Run wr auth login again.');
 }
+const directorActions=['pause','resume','manual','adaptive','easier','harder','ease10','raise10'];
 async function main() {
   if (!args.length || args.includes('--help')) return help;
   let cmd = args.shift();
@@ -128,6 +131,22 @@ async function main() {
   const propose = (operation,fields={})=>control({action:'request',operation,...fields});
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if(cmd==='director') {
+    const wave=flag('--wave',true), revision=flag('--revision',true);
+    const [action='list',attempt]=args;
+    if (!wave && !revision && args.length<=1) {
+      if(action==='list') return send('director');
+      if(action==='watch') {
+        for (;;) {
+          const {games}=await send('director');
+          console.log(JSON.stringify(games.map(({history,...sample})=>sample)));
+          await wait(5000);
+        }
+      }
+    }
+    if(args.length!==2 || !directorActions.includes(action) || !integer(wave) || !integer(revision)) throw Error(help);
+    return send('director',{action,attempt,wave:Number(wave),revision:Number(revision)});
+  }
   if(cmd==='feedback') {
     const action=args.shift()??'list';
     const revision=flag('--revision',true);
@@ -344,6 +363,10 @@ async function serveMcp(send,monitor,control,propose) {
   for (const action of ['deploy','rollback']) tool('request_'+action,'Request '+action+' for independent approval',
     {sha,revision:number},a=>propose(action,a),'releases.'+action,true);
   tool('acknowledge','Acknowledge an open incident',{id:number},a=>monitor('incidents/'+a.id+'/ack',{}),'monitor.manage',true);
+  tool('director_games','Read opted-in TD wave samples and allowed changes',{},()=>send('director'),'director.read');
+  tool('director_change','Request one listed change. Check the next sample to confirm.',
+    {attempt:{type:'string',pattern:'^[a-f0-9-]{36}$'},wave:number,revision:number,action:{type:'string',enum:directorActions}},
+    a=>send('director',a),'director.manage',true);
   tool('scale','Adjust spare capacity within the existing pool limits',{revision:number,spare:number},a=>send('scale',a),'workers.scale',true);
   tool('stop_automation','Emergency stop. Pending requests will be cancelled.',{},()=>control({action:'stop'}),'automation.manage',true);
   const write=value=>process.stdout.write(JSON.stringify(value)+'\n');
@@ -367,9 +390,9 @@ async function serveMcp(send,monitor,control,propose) {
       const {rules,scopes,offline}=await control();
       if (!rules.mcp) throw Error('MCP disabled by administrator.');
       // Scaling belongs to the lobby, outside the independent monitor projection.
-      if (!offline && (method==='tools/list' || params?.name==='scale')) {
+      if (!offline && (method==='tools/list' || ['scale','director_games','director_change'].includes(params?.name))) {
         const {agent}=await send('me');
-        if (agent.scopes.includes('workers.scale')) scopes.push('workers.scale');
+        scopes.push(...agent.scopes.filter(s=>['workers.scale','director.read','director.manage'].includes(s)));
       }
       const visible=t=>!t.scope || (scopes.includes(t.scope) && (!offline || t.definition.name==='stop_automation'));
       if (method==='tools/list') { reply({tools:[...registry.values()].filter(visible).map(t=>t.definition)}); continue; }

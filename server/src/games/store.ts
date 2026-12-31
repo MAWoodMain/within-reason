@@ -6,9 +6,11 @@ import type { MatchControllerContext } from '../app/contracts.js';
 
 const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
 
-export type Command = { op: 'stop' } | { op: 'force' } |
+export type Command = { op: 'director'; change: import('@within-reason/shared').DirectorRequest; expires: number } | { op: 'stop' } | { op: 'force' } |
   { op: 'spectator'; name: string; password: string; slot?: number; hash?: string };
 export interface Progress {
+  director?: import('@within-reason/shared').DirectorSample[];
+
   status?: Parameters<MatchControllerContext['emitStatus']>;
   telemetry?: MatchTelemetry;
   victory?: number[];

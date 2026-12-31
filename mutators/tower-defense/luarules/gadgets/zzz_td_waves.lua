@@ -100,6 +100,7 @@ local creeps = {}         -- [unitID] = creepMeta
 local activeCreepCount = 0
 local spawnQueue = {}     -- array of pending creep spawn entries
 local raidQueue = {}      -- extra spawns never alter the base schedule
+local director
 local nextWavePlan = nil  -- pre-generated plan for currentWave + 1
 local telemetryWaves = {}
 local activeWaveTelemetry = nil
@@ -294,7 +295,7 @@ end
 -- Wave Generator & Escalating Survival Balance
 --------------------------------------------------------------------------------
 local function buildWavePlan(wave)
-	return wavePlan.build(wave, getTD().catalog, UnitDefNames)
+	return wavePlan.build(wave, getTD().catalog, UnitDefNames, director and director.percent(wave))
 end
 
 local function publishNextWavePreview(waveNum)
@@ -847,6 +848,7 @@ local function enterPrepAfterWave(curFrame)
 		return
 	end
 
+	if director then director.clear(currentWave, curFrame, activeWaveTelemetry.livesBefore - lives, lives, maxLives) end
 	emitTdTelemetry(curFrame, nil)
 
 	state = "PREP"
@@ -989,6 +991,9 @@ function gadget:Initialize()
 	td.SetPrepMode = setPrepMode
 	td.GetState = function()
 		return state
+	end
+	if not td.versus and (modOpts.td_director == "observe" or modOpts.td_director == "manual" or modOpts.td_director == "adaptive") then
+		director = VFS.Include("luarules/configs/zzz_td_director.lua")(modOpts.td_director, totalWaves, SIM_FPS)
 	end
 	td.GetWavePlan = buildWavePlan
 
@@ -1279,6 +1284,13 @@ function gadget:UnitDestroyed(unitID, unitDefID, unitTeam, attackerID)
 	updateCreepsAliveParam()
 end
 
+-- Dedicated autohost /luarules actions carry Recoil's reserved server ID.
+function gadget:GotChatMsg(msg, playerID)
+	if director and playerID == 255 and not getTD().gameOver then
+		return director.command(msg, currentWave, spGetGameFrame())
+	end
+end
+
 function gadget:RecvLuaMsg(msg, playerID)
 	if not active or type(msg) ~= "string" then
 		return
@@ -1292,6 +1304,10 @@ function gadget:RecvLuaMsg(msg, playerID)
 		if not gameStarted then return end
 		local target, group = stringMatch(msg, "^td_sabotage:(%d+):([%w_]+)$")
 		if target then td.SendSabotage(td.PlayerLane(playerID), tonumber(target), group) end
+		return
+	end
+	if director and msg == "td_director_stop" then
+		director.stop()
 		return
 	end
 	if msg == "td_send_now" then

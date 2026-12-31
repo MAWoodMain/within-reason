@@ -84,6 +84,7 @@ export class TdSettings {
             td_start_metal: TD_DEFAULT_MOD_OPTIONS.td_start_metal,
             td_lives: TD_DEFAULT_MOD_OPTIONS.td_lives,
             td_prep_seconds: prepDefault,
+            ...(isHost ? {td_director:'off'} : {}),
             td_prep_mode: TD_DEFAULT_MOD_OPTIONS.td_prep_mode,
             td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
             td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
@@ -249,6 +250,15 @@ export class TdSettings {
         locked,
       ),
     );
+
+    if (!versus) settingsGrid.append(this.buildTdSelectCard(
+      'td_director', 'Live director',
+      'Share wave stats with admins and agents. Manual allows future HP changes. Adaptive also adjusts automatically. Type /directorstop in game to freeze tuning.',
+      modOptions.td_director ?? 'off', 'off',
+      [{key:'off',label:'Off'}, {key:'observe',label:'Observe only'},
+        {key:'manual',label:'Manual tuning'}, {key:'adaptive',label:'Adaptive tuning'}],
+      locked || !isHost, value => this.scheduleOptionUpdate('td_director', value, 0),
+    ));
 
     const prepModeVal =
       modOptions.td_prep_mode ?? TD_DEFAULT_MOD_OPTIONS.td_prep_mode;

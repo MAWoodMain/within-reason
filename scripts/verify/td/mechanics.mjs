@@ -14,7 +14,9 @@ export async function runMechanicsScenario(env) {
         data: Buffer.from(renderTelemetryWidgetVerifierLua(), 'utf8'),
       },
     ],
+    verifyDirector: true,
     modOptions: {
+      td_director: 'manual',
       td_layout: 'serpentine',
       td_difficulty: 'normal',
       td_wave_preset: 'standard_30',
@@ -75,6 +77,8 @@ export async function runMechanicsScenario(env) {
   }
 
   const failures = [];
+  if (!res.directorSeen) failures.push('No paused director report from HUD');
+  if (!res.infolog.includes('TDV_DIRECTOR_PAUSED')) failures.push('No synced director pause from autohost');
   if (res.spawnError) failures.push(`Failed to spawn spring-headless: ${res.spawnError.message}`);
   if (res.timedOut) failures.push('Timed out waiting for TDV_ALL_DONE');
   if (!res.infolog.includes('TDV_ALL_DONE')) failures.push('Did not reach TDV_ALL_DONE');

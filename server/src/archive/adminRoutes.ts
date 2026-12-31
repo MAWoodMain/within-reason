@@ -79,7 +79,7 @@ export interface AdminRoutesDeps {
   presetStore?: import('../catalog/index.js').PresetStore;
   replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
-  workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence'>;
+  workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence' | 'directorGames' | 'direct'>;
   workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
   resilience?: import('../orchestrator/resilience.js').Resilience;
   infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;

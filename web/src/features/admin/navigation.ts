@@ -1,5 +1,6 @@
 export const pages = [
   ['matches', 'Matches & telemetry', 'Activity', 'Live rooms, recordings and player feedback'],
+  ['director', 'Live director', 'Activity', 'Watch and tune opted-in Tower Defense games'],
   ['replays', 'Replay analysis', 'Activity', 'Collection schedule, coverage and analysis queue'],
   ['players', 'Players', 'Insights', 'Participation, playtime and individual histories'],
   ['campaigns', 'Campaign balance', 'Insights', 'Mission completion and stage difficulty'],

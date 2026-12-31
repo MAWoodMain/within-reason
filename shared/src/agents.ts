@@ -12,6 +12,8 @@ export const capabilities = [
   ['automation.manage', 'Stop or configure automation', 'admin', false],
   ['automation.approve', 'Review other accounts’ maintenance requests', 'admin', false],
   ['matches.summary', 'Read anonymous match summaries', 'admin', true],
+  ['director.read', 'Watch opted-in co-op wave stats', 'admin', false],
+  ['director.manage', 'Tune opted-in Tower Defense games', 'admin', false],
   ['workers.scale', 'Adjust spare workers within the server limit', 'admin', true],
   ['releases.deploy', 'Deploy the verified candidate', 'admin', false],
   ['releases.rollback', 'Roll back and pause automatic updates', 'admin', false],

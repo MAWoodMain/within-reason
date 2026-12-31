@@ -635,6 +635,7 @@ export const TD_DEFAULT_MOD_OPTIONS: Readonly<Record<string, string>> = {
   td_creep_pack: 'builtin',
   td_start_metal: '600',
   td_lives: '20',
+  td_director: 'off',
   td_prep_seconds: '20',
   td_prep_mode: 'timed',
   deathmode: 'neverend',

@@ -21,6 +21,7 @@ import {
 
 import { parseServerDesync, redactEngineSecrets } from './engineLog.js';
 import type { MatchArchiveService } from '../archive/matchArchiveService.js';
+import { directorCommand, parseDirector } from '../games/director.js';
 import type { MatchController, MatchControllerContext } from '../index.js';
 import {
   type AIWorkerTeamAssignment,
@@ -342,6 +343,13 @@ export class MatchRunner extends EventEmitter {
   private customExpectedClients = 0;
   private customHeadlessBin: string | null = null;
   private customPreparedWorkers: PreparedWorker[] = [];
+  private directorMode = 'off';
+  private directorPlayers = new Set<number>();
+  directorSample?: import('@within-reason/shared').DirectorSample;
+  tune(request: import('@within-reason/shared').DirectorRequest) {
+    const command = directorCommand(this.directorSample, request);
+    return !!command && !!this.autohostUdp?.sendCommand(command);
+  }
   private customHumanPlayerNums = new Set<number>();
   private customPlayerNameToNum = new Map<string, number>();
   private pendingCustomAutohostCommands: string[] = [];
@@ -725,6 +733,12 @@ export class MatchRunner extends EventEmitter {
       };
     }
 
+    if (gameMode === 'td' && options?.td_variant !== 'versus') {
+      this.directorMode = options?.td_director ?? 'off';
+      for (const p of scriptInput.players) {
+        if (!p.spectator && config.customHumanPlayerNums?.includes(p.playerNum)) this.directorPlayers.add(p.playerNum);
+      }
+    }
     this.customHeadlessBin = headlessBin;
     this.customExpectedClients = scriptInput.players.length;
     this.customStartPosType = scriptInput.startPosType;
@@ -1835,6 +1849,14 @@ export class MatchRunner extends EventEmitter {
       }
 
       case 'GAME_LUAMSG': {
+        if (ev.data.startsWith('wrd1:')) {
+          if (!this.directorPlayers.has(ev.playerNum)) return;
+          const sample = parseDirector(ev.data, this.directorMode);
+          const prior = this.directorSample;
+          if (sample && (!prior || (sample.frame > prior.frame && sample.revision >= prior.revision &&
+            sample.at - prior.at >= 500))) this.directorSample = sample;
+          return;
+        }
         const luaResult = this.reportingSession?.handleLuaMsg(
           ev.playerNum,
           ev.data,
@@ -2259,6 +2281,11 @@ export function createMatchRunnerController(
       }
     },
 
+    readDirector(room) { return runners.get(room)?.runner.directorSample; },
+    tuneDirector(room, request) {
+      const entry = runners.get(room);
+      return !!entry && entry.attemptId === request.attempt && entry.runner.tune(request);
+    },
     async forceStartMatch(roomId: string): Promise<void> {
       const entry = runners.get(roomId);
       if (!entry) {

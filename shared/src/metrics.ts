@@ -18,6 +18,7 @@ export function evaluateTdStandardRules(
   handicap: boolean,
 ) {
   const modifiers: string[] = [];
+  if (['manual','adaptive'].includes(options.td_director)) modifiers.push('td_director=' + options.td_director);
   const sky = options.td_creep_pack === 'skyfair';
   const sorted = (v: string) =>
     [...new Set(v.split(',').map((s) => s.trim()))].sort().join(',');

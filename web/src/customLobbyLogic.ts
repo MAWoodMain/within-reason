@@ -356,6 +356,7 @@ export const TD_PANEL_SETTING_KEYS: readonly string[] = [
   'td_difficulty',
   'td_start_metal',
   'td_lives',
+  'td_director',
   'td_prep_seconds',
   'td_prep_mode',
   'td_creep_pack',

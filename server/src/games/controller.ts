@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { campaignForMode, isMatchStatusActive } from '@within-reason/shared';
+import { availableActions, type DirectorGame, type DirectorRequest, campaignForMode, isMatchStatusActive } from '@within-reason/shared';
 import type { MatchController, MatchControllerContext, MatchRuntimeInfo } from '../app/contracts.js';
 import type { createLobby } from '../app/lobby.js';
 import type { Accounts } from '../security/accounts.js';
@@ -321,6 +321,23 @@ export class GameController implements MatchController {
     }
     if (!this.closing) this.db.prepare('DELETE FROM commands WHERE id=?').run(lastInsertRowid);
     throw new Error('Game worker did not confirm the command');
+  }
+
+  directorGames(): DirectorGame[] {
+    return this.db.prepare("SELECT attempt,progress FROM games WHERE phase='running'").all().flatMap(row => {
+      const history = unpack<Progress>(row.progress).director ?? [];
+      const latest = history.at(-1);
+      return latest ? [{ ...latest, attempt:String(row.attempt), history, available:availableActions(latest,Date.now()) }] : [];
+    });
+  }
+
+  async direct(change: DirectorRequest) {
+    const entry = [...this.active].find(([,job]) => job.attempt === change.attempt);
+    const game = this.directorGames().find(g => g.attempt === change.attempt);
+    if (!entry || !game || game.wave !== change.wave || game.revision !== change.revision ||
+        !game.available.includes(change.action)) return false;
+    await this.command(entry[0], { op:'director', change, expires:Date.now()+5000 });
+    return true;
   }
 
   stopMatch(id: string) { return this.command(id, { op: 'stop' }); }

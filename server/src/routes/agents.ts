@@ -1,5 +1,5 @@
 import express, { type RequestHandler, type Response } from 'express';
-import type { Scope } from '@within-reason/shared';
+import { directorActions, type Scope } from '@within-reason/shared';
 import type { AdminRoutesDeps } from '../archive/adminRoutes.js';
 import { diagnosticsRouter } from '../archive/diagnostics.js';
 import type { AgentAccess } from '../security/agents.js';
@@ -88,6 +88,28 @@ export function registerAgentRoutes(app: express.Express, admin: express.Router,
     const agent = identity(res).agent;
     reply(res, store.change({ action: 'revoke', ...agent }, agent.owner, true));
   });
+  const observe: RequestHandler = (_req,res) => {
+    if (!deps.workerPool) return reply(res,503);
+    res.json({games: deps.workerPool.directorGames()});
+  };
+  const direct: RequestHandler = async (req,res) => {
+    const {attempt,wave,revision,action} = req.body;
+    if (typeof attempt !== 'string' || !/^[a-f0-9-]{36}$/.test(attempt) ||
+        !Number.isSafeInteger(wave) || !Number.isSafeInteger(revision) ||
+        !directorActions.includes(action) || Object.keys(req.body).length !== 4) return reply(res,400);
+    const detail = [attempt,wave,revision,action].join(' ');
+    res.locals.detail = detail;
+    if (!deps.workerPool) return reply(res,503);
+    if (!res.locals.identity) store.audit('', accounts.current(req)?.id ?? 'admin session','director request',202,detail);
+    try {
+      if (!await deps.workerPool.direct({attempt,wave,revision,action})) return reply(res,409);
+      res.json({sent:true,attempt,wave,revision,action});
+    } catch { reply(res,503); }
+  };
+  admin.get('/director',noCache,observe);
+  admin.post('/director',noCache,limit(30,deps.getClientIp),direct);
+  api.get('/director',allow('watch director','director.read'),observe);
+  api.post('/director',allow('direct','director.manage'),limit(30,deps.getClientIp),direct);
   api.get('/rooms', allow('rooms', 'rooms.read'), (_req, res) => {
     const { available, inUse } = deps.serverPool.getCapacity();
     res.json({ available, inUse, rooms: deps.roomManager.listRooms().map(

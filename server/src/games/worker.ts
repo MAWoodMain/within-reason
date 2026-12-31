@@ -80,6 +80,13 @@ export function runWorker(directory: string, first: number, count: number,
     if (Date.now() - lastSeen >= 2000) {
       lastSeen = Date.now();
       db.prepare('INSERT OR REPLACE INTO workers VALUES(?,?,?)').run(port, draining ? 0 : lastSeen, buildId);
+      const sample = current?.controller.readDirector?.(current.room);
+      if (sample && current && sample !== current.progress.director?.at(-1)) {
+        const history = current.progress.director ??= [];
+        if (history.length >= 30) history.shift();
+        history.push(sample);
+        dirty = true;
+      }
       if (current && (dirty || current.controller.getRuntimeInfo?.(current.room)?.processCount !== current.progress.processes)) {
         publish();
       }
@@ -111,6 +118,10 @@ export function runWorker(directory: string, first: number, count: number,
     let result = 'ok';
     try {
       if (request.op === 'stop') await controller.stopMatch(room);
+      else if (request.op === 'director') {
+        if (request.change.attempt !== attempt || request.expires < Date.now() ||
+          !controller.tuneDirector?.(room, request.change)) result = 'failed';
+      }
       else if (request.op === 'force') await controller.forceStartMatch!(room);
       else {
         if (request.hash) hashes.set(normalizePlayerKey(request.name), request.hash);
