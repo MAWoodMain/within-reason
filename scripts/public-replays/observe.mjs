@@ -81,6 +81,11 @@ export function screen(raw, data, salt) {
   const options = blocks.get('modoptions') ?? {};
   for (const key of new Set([...Object.keys(defaults), ...Object.keys(options)])) {
     const value = options[key];
+    // The five older packages do not define ci_test_run. Reject injected values.
+    if (key === 'ci_test_run' && ['32018-ad135b9','32071-e1cbffe','32159-bd98fc0','32235-f9206a9','32279-1d0dc3b'].includes(version)) {
+      requireThat(value === undefined, 'Unreviewed or changed mod option');
+      continue;
+    }
     if (['date_year','date_hour','date_day','date_month','mapmetadata_startboxes_set'].includes(key)) continue;
     if (['beta_tractorbeam','techsplit','techsplit_balance'].includes(key) && value === '0') continue;
     if (['allowpausegameplay','allowunitcontrolwidgets'].includes(key) && ['0','1'].includes(value)) continue;
@@ -144,6 +149,18 @@ function installObserver(data, run, packageName) {
   }
 }
 
+// Report only fixed categories to the batch worker. Logs may contain player data.
+export function checkPlayback(log) {
+  const failures = [
+    [/desync|sync error|out of sync/i, 'Playback desync', 20],
+    [/LUA_ERRRUN/i, 'Playback Lua error', 21],
+    [/fatal:/i, 'Playback fatal error', 22],
+  ];
+  for (const [pattern, message, exitCode] of failures) {
+    if (pattern.test(log)) throw Object.assign(new Rejected(message), { exitCode });
+  }
+}
+
 async function launch(run, duel, demo) {
   const { resolveDefaultBarDataDir, resolveEngineDir } = await import('../../server/dist/src/orchestrator/matchAssets.js');
   const data = resolveDefaultBarDataDir();
@@ -165,7 +182,7 @@ async function launch(run, duel, demo) {
     env: { PATH: process.env.PATH, HOME: run, TMPDIR: run, LANG:'C' }});
   requireThat(play.status === 0, 'Recoil failed or timed out. Check local assets, engine and loopback permissions');
   const log = fs.readFileSync(path.join(run,'infolog.txt'),'utf8');
-  requireThat(!/desync|sync error|out of sync|fatal:|LUA_ERRRUN/i.test(log), 'Playback desync or Lua failure');
+  checkPlayback(log);
   const lines = [...log.matchAll(/^\[t=[^\]]+\]\[f=-?\d+\] WR_DUEL ([^\r\n]+)/gm)].map(m => m[1]);
   try {
     return padl(lines,duel);
@@ -203,6 +220,6 @@ async function main([consent, input, meta, output, extra]) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).catch(err => {
     console.error(err instanceof Rejected ? err.message : 'Could not read trusted inputs, assets or create new output.');
-    process.exitCode = 1;
+    process.exitCode = err instanceof Rejected ? err.exitCode ?? 1 : 1;
   });
 }

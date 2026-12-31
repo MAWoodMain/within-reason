@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { screen } from './observe.mjs';
+import { checkPlayback, screen } from './observe.mjs';
 import { padl } from './padl.mjs';
 
 const metadata = {
@@ -11,10 +11,11 @@ const metadata = {
   players:[{user_id:991002,old_skill:14,old_uncertainty:8,won:true},{user_id:991001,old_skill:7,old_uncertainty:9,won:false}],
 };
 
-function fixture(changes = {}) {
+function fixture(changes = {}, version = metadata.game_version) {
   const options = { ...JSON.parse(fs.readFileSync(new URL('./standard.json',import.meta.url))), ...changes };
+  if (options.ci_test_run === null) delete options.ci_test_run;
   const section = (id,data) => ['['+id+']','{',...Object.entries(data).map(([k,v]) => k+'='+v+';'),'}'].join('\n');
-  const script = Buffer.from(['[game]','{','gametype='+metadata.game_version+';','mapname='+metadata.map+';',
+  const script = Buffer.from(['[game]','{','gametype='+version+';','mapname='+metadata.map+';',
     'numteams=2;','numallyteams=2;','numrestrictions=0;',section('modoptions',options),
     ...[0,1].flatMap(i => [section('team'+i,{handicap:0}),section('player'+i,{
       name:'private-fixture',team:i,spectator:0,accountid:991001+i,skill:'[19]',skilluncertainty:3,
@@ -68,4 +69,22 @@ test('observable evidence retains generations and groups damage, rejects censore
   assert.equal(out.find(r => r.unit_def === 'armwin').subject_id,'3.2');
   assert.equal(out.find(r => r.event_type === 'DESTROY').killer_id,'2.1');
   assert.throws(() => padl(lines.slice(0,-1),duel),/snapshot/);
+});
+
+test('older packages omit the CI flag while newer packages require it disabled', () => {
+  const version = 'Beyond All Reason test-32279-1d0dc3b';
+  const old = { ...metadata, game_version: version };
+  screen(fixture({ci_test_run:null}, version), old, 'test');
+  assert.throws(() => screen(fixture({}, version), old, 'test'), /mod option/);
+  for (const value of [null, '1']) {
+    assert.throws(() => screen(fixture({ci_test_run:value}), metadata, 'test'), /mod option/);
+  }
+});
+
+test('playback failures expose fixed categories without echoing private text', () => {
+  checkPlayback('ordinary playback');
+  for (const [marker, code] of [['DESYNC',20], ['sync error',20], ['out of sync',20], ['LUA_ERRRUN',21], ['Fatal:',22]]) {
+    assert.throws(() => checkPlayback('private-player ' + marker), err =>
+      err.exitCode === code && !err.message.includes('private-player'));
+  }
 });

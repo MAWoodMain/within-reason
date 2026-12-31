@@ -8,7 +8,9 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import tempfile
@@ -29,15 +31,37 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def copy_limited(response, out, limit):
+    while chunk := response.read(1024 * 1024):
+        limit -= len(chunk)
+        if limit < 0:
+            raise ValueError("size limit exceeded")
+        out.write(chunk)
+
+
 def download(url, path, limit):
+    # The official table host can stall or reject urllib requests. Use curl
+    # when available, without shell configuration, credentials or redirects.
+    curl = shutil.which('curl')
+    if curl:
+        command = [curl, '--disable', '--silent', '--fail', '--globoff', '--proto', '=https',
+                   '--max-time', '180', '--max-filesize', str(limit), '--write-out',
+                   '%{stderr}%{response_code}', url]
+        with path.open('xb') as out, subprocess.Popen(
+                command, env={}, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE) as proc:
+            try:
+                copy_limited(proc.stdout, out, limit)
+                if proc.wait() or proc.stderr.read() != b'200':
+                    raise OSError('Public download failed')
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        return
     with build_opener(NoRedirect).open(url, timeout=45) as response, path.open("xb") as out:
         if response.status != 200:
             raise ValueError("HTTP failure")
-        while chunk := response.read(1024 * 1024):
-            limit -= len(chunk)
-            if limit < 0:
-                raise ValueError("size limit exceeded")
-            out.write(chunk)
+        copy_limited(response, out, limit)
 
 
 def candidates(tables, version, map_name, minimum, limit):
@@ -82,7 +106,7 @@ def blocks(script, name):
         yield result
 
 
-def standard(settings):
+def standard(settings, version="Beyond All Reason test-32317-cc6cdd6"):
     # Compare the entire normalized option set. New options need review.
     variable = {'date_year', 'date_month', 'date_day', 'date_hour', 'mapmetadata_startboxes_set',
                 'allowpausegameplay', 'allowunitcontrolwidgets'}
@@ -90,7 +114,12 @@ def standard(settings):
     if any(settings.get(k, '0') not in ('0', '1') for k in ('allowpausegameplay', 'allowunitcontrolwidgets')):
         return False
     actual = {k: v for k, v in settings.items() if k not in variable and not (k in disabled and v == '0')}
-    return actual == json.loads(Path(__file__).with_name('standard.json').read_text())
+    defaults = json.loads(Path(__file__).with_name('standard.json').read_text())
+    # Only 32317 defines this flag among the six reviewed modoptions.lua files.
+    if version in {'Beyond All Reason test-' + build for build in
+                   ('32018-ad135b9', '32071-e1cbffe', '32159-bd98fc0', '32235-f9206a9', '32279-1d0dc3b')}:
+        del defaults['ci_test_run']
+    return actual == defaults
 
 
 def screened(path, metadata):
@@ -114,7 +143,7 @@ def screened(path, metadata):
     options = list(blocks(script, 'modoptions'))
     teams = list(blocks(script, r'team\d+'))
     players = [p for p in blocks(script, r'player\d+') if p.get('spectator') == '0']
-    return (len(options) == 1 and standard(options[0]) and
+    return (len(options) == 1 and standard(options[0], metadata['game_version']) and
             list(blocks(script, 'mapoptions')) in ([], [{}], [{'dry': '0'}]) and
             len(teams) == 2 and all(float(t.get('handicap', 0)) == 0 for t in teams) and
             len(players) == 2 and {p.get('team') for p in players} == {'0', '1'} and
