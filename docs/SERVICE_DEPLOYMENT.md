@@ -6,6 +6,8 @@ The [replay service](../server/src/services/replay.ts) parses uploaded recording
 
 ## Failure boundaries
 
+The [independent monitor](MONITOR.md) continues observing services during lobby changes.
+
 - A frontend outage interrupts page loads and installers. Existing lobby connections and matches can continue.
 - A lobby outage interrupts API requests and WebSockets. The gateway and frontend remain available. Active workers retain their UDP sockets. Waiting rooms recover from private checkpoints on worker deployments.
 - A replay outage delays uploads, archive reads and completion processing. Never delete pending control records to release capacity.

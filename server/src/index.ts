@@ -1,3 +1,4 @@
+import { accessList, monitorKey, publisher } from './monitor/access.js';
 import { GameController } from './games/controller.js';
 import crypto from 'node:crypto';
 import http from 'node:http';
@@ -183,6 +184,26 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     server,
   });
 
+  resilience?.sample();
+  if (accounts && resilience && matchController instanceof GameController && process.env.WR_GATEWAY === '1') {
+    const output = publisher(path.join(path.dirname(matchArchiveService.archiveDir),'monitor-feed'),
+      accounts,infrastructure,resilience,matchController);
+    server.once('close',output.stop);
+    app.use('/api', (req,res,next) => {
+      if (!['GET','HEAD','OPTIONS'].includes(req.method) &&
+          /^\/(account|admin\/(accounts|agents|privacy|auth)|v1\/agents|cli)(\/|$)/.test(req.path)) {
+        res.once('finish',output.access);
+      }
+      next();
+    });
+    app.get('/api/monitor-access', (req,res) => {
+      res.set('Cache-Control','no-store');
+      const key = monitorKey(req);
+      const grant = key && accessList(accounts).find(g => g.digest === key);
+      if (!grant) return res.sendStatus(401);
+      return res.json({actor:grant.actor,scopes:grant.scopes,expires:grant.expires});
+    });
+  }
   registerAccountRoutes({
     app,
     serverPool,
@@ -309,7 +330,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     setPreviewCache,
     mapMetadata,
   });
-  resilience?.sample();
   registerAdminRoutes(app, {
     presetStore,
     resilience,

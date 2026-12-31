@@ -7,6 +7,7 @@ export const capabilities = [
   ['health.read', 'Inspect workers and service health', 'admin', true],
   ['history.read', 'Read resource history and alerts', 'admin', true],
   ['events.read', 'Read deployment events', 'admin', true],
+  ['monitor.manage', 'Acknowledge incidents and change monitoring settings', 'admin', false],
   ['matches.summary', 'Read anonymous match summaries', 'admin', true],
   ['workers.scale', 'Adjust spare workers within the server limit', 'admin', true],
   ['releases.deploy', 'Deploy the verified candidate', 'admin', false],

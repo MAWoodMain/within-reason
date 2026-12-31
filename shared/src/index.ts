@@ -8,3 +8,4 @@ export * from './lastTollMaps.js';
 export * from './campaigns.js';
 export * from './clientCompatibility.js';
 export * from './agents.js';
+export * from './monitor.js';

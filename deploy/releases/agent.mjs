@@ -1,3 +1,4 @@
+import { fork } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
 import { host, persist } from './host.mjs';
@@ -17,6 +18,12 @@ if (adapter.split && !state.current.parts) {
   state.revision++;
   persist(file, state);
 }
+// Keep sampling while the synchronous host adapter pulls images or the lobby is down.
+function startCollector() {
+  const child = fork(new URL("./collector.mjs", import.meta.url));
+  child.once("exit", () => setTimeout(startCollector, 10000));
+}
+if (adapter.split) startCollector();
 const agent = controller(state, adapter, value => persist(file, value));
 for (;;) {
   try { await agent.tick(); } catch { console.warn('Release controller waiting for host or lobby'); }

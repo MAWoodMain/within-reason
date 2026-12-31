@@ -245,3 +245,10 @@ test('prewarms before locking, then promotes once without replacing busy slots',
   assert.deepEqual(changes,['warm','lobby-new','slot2-new']);
   assert.equal(workers[0].build,'old');
 });
+
+test('Docker log classification discards arbitrary content and unknown lines',async()=>{
+  const { classify } = await import('../deploy/releases/collector.mjs');
+  assert.equal(classify('Error private input ECONNREFUSED 123'),'connection failed');
+  assert.equal(classify('login code for someone'),undefined);
+  assert.equal(classify('Worker progress write deferred'),'worker control delayed');
+});

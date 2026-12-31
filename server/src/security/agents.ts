@@ -117,6 +117,17 @@ export class AgentAccess {
     return this.db.prepare(this.select + ' WHERE (? IS NULL OR owner=?) ORDER BY created DESC')
       .all(owner ?? null, owner ?? null).map(row => this.decode(row));
   }
+  monitorGrants() {
+    const now = this.now();
+    const agents = this.db.prepare(this.select + ' WHERE admin=1 AND expires>? AND digest IS NOT NULL').all(now)
+      .map(row => ({ ...this.decode(row), digest: String(row.digest), actor: 'agent ' + String(row.id) }));
+    const sessions = this.db.prepare(`SELECT digest, account_id, expires FROM sessions
+      JOIN accounts ON accounts.id=sessions.account_id WHERE admin=1 AND expires>?`).all(now)
+      .map(row => ({ owner: String(row.account_id), digest: String(row.digest), expires: Number(row.expires),
+        actor: 'admin ' + hash(String(row.account_id)).slice(0,12),
+        scopes: ['health.read','history.read','events.read','monitor.manage'] }));
+    return [...agents,...sessions];
+  }
   authenticate(token: string) {
     if (!/^wr1_[A-Za-z0-9_-]{43}$/.test(token)) return;
     const row = this.db.prepare(this.select + ' WHERE digest=? AND expires>?').get(hash(token), this.now());
