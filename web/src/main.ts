@@ -1,3 +1,4 @@
+import { Agents } from './features/admin/Agents.js';
 import { openModal } from './modal.js';
 import { ClientCompatibility, launcherUpdateMessage } from './clientCompatibility.js';
 import { RoomCatalogs } from './features/lobby/roomCatalogs.js';
@@ -287,7 +288,11 @@ export class LobbyApp {
 
     // Returning visit to / ALWAYS lands in RoomBrowserView (never auto-redirects to a prior room)
     if (!inviteRoomId) {
-      if (/^#guide(?:\/|$)/.test(window.location.hash)) {
+      if (this.account && window.location.pathname === '/cli') {
+        this.prepareBrowser(null);
+        this.headerRoomEl.textContent = 'CLI access';
+        this.mainEl.append(new Agents('cli', this.account).root);
+      } else if (/^#guide(?:\/|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
         this.headerRoomEl.textContent = 'Field guide';
         const host = el('section', { className: 'atlas', text: 'Loading field guide…' });

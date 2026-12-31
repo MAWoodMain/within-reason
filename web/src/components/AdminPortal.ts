@@ -1,3 +1,4 @@
+import { Agents } from '../features/admin/Agents.js';
 import { ResiliencePanel } from '../features/admin/ResiliencePanel.js';
 import { pages, adminLocation, adminPath } from '../features/admin/navigation.js';
 import '../features/admin/navigation.css';
@@ -77,7 +78,7 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | InfrastructurePanel | ResiliencePanel | Agents;
   private tab = 'matches';
 
   private record(tab: string, item = '', replace = false) {
@@ -98,7 +99,7 @@ export class AdminPortal {
   async followLocation() {
     if (this.destroyed || !this.authenticated) return;
     const { tab, item, query } = adminLocation(window.location);
-    const allowed = this.accountsEnabled || !['accounts', 'privacy'].includes(tab) ? tab : 'matches';
+    const allowed = this.accountsEnabled || !['accounts', 'privacy', 'agents', 'permissions', 'audit'].includes(tab) ? tab : 'matches';
     if (allowed === 'matches') this.archive.restore(query);
     this.record(allowed, item, true);
     this.switchTab(allowed, item, false);
@@ -120,6 +121,9 @@ export class AdminPortal {
     } else if (tab === 'monitoring' || tab === 'backups') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ResiliencePanel(() => this.expireSession(), tab);
+    } else if (['agents', 'permissions', 'audit'].includes(tab)) {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView = new Agents(tab);
     } else if (tab === 'replays') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new ReplayAnalysis(() => this.expireSession());
@@ -473,7 +477,7 @@ export class AdminPortal {
     menu.onclick = () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
     let group = '';
     for (const [id, label, section] of pages) {
-      if (!this.accountsEnabled && (id === 'accounts' || id === 'privacy')) continue;
+      if (!this.accountsEnabled && section === 'Access') continue;
       if (group !== section) tabs.append(el('small', { text: group = section }));
       const tab = el('a', { className: 'admin-tab-' + id, text: label,
         attrs: { href: adminPath(id), ...(id === this.tab && { 'aria-current': 'page' }) } });

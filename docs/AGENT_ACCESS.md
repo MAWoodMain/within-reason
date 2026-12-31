@@ -2,6 +2,26 @@
 
 Each installation belongs to the account that approves it in the browser. The effective permissions are the intersection of the account's current roles, the original approval and any narrower administrator restrictions. Hosting and administration are independent. Removing a role removes grants that depended on it. Granting a role later requires fresh browser approval for additional capabilities.
 
+## Sign in
+
+Run `wr auth login` on a configured machine. For a new installation use Node.js 22 or later and run `node scripts/wr.mjs auth login --server https://play.example.com` with your actual site. To install on Linux, copy scripts/wr.mjs to ~/.local/bin/wr with mode 0755 and put the public site origin in ~/.config/within-reason/cli/server. The CLI respects XDG_CONFIG_HOME. The optional --name flag replaces the default workstation name. Use --no-browser for a remote terminal.
+
+1. The CLI opens /cli. Sign in with your usual player account. Enter the short code **only from the terminal you started**. A device name is a label supplied by the requester.
+2. Review the permissions, choose 1, 7 or 30 days and approve. Keep only the permissions you need. The CLI saves its credential in a private session.json file. Never paste the file into a chat or commit it.
+3. Use `wr auth status` to see your roles and active scopes. Use `wr auth logout` to disconnect. Account → Manage CLI access lists and revokes your installations.
+
+### Commands
+
+- `wr rooms`, `wr presets` and, with explicit host approval, `wr presets create FILE.json`.
+- `wr status`, `wr workers`, `wr history`, `wr releases` and `wr matches td` for authorised operational and aggregate data.
+- `wr scale 1 --revision N` uses the revision returned by status. For optional release actions use `wr deploy SHA --revision N` or `wr rollback SHA --revision N` with the release revision.
+- Add `--json` for compact output. Errors exit nonzero. The CLI never sends an existing session to a server supplied on the command line.
+
+### Administration
+
+Use **Agents** to review owners, last use and expiry or revoke access. **Agent permissions** can restrict or pause an installation within the owner's approved ceiling. **Audit history** shows recent actions, including refused commands from recognised agents. Pairing requires an actual player account. The bootstrap admin token can administer installations but cannot become an agent identity.
+
+
 ## Version 1 API
 
 The base path is `/api/v1/agents`. Use HTTPS. Request a login with POST /device and a short installation name. Display the returned code to the user and open /cli. Keep the device secret private. POST /token with the device secret every five seconds for up to ten minutes. A 202 means pending, 403 denied, 410 expired or consumed, 429 slow down. A successful exchange returns a bearer credential once. A lobby restart cancels pending codes.

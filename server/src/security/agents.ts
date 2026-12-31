@@ -103,8 +103,10 @@ export class AgentAccess {
 
   private decode(row: Row): AgentInfo {
     const allowed = allowedScopes({ admin: row.admin === 1, can_host: row.can_host === 1 });
-    const approved = allowed.filter(scope => JSON.parse(String(row.approved)).includes(scope));
-    const scopes = approved.filter(scope => JSON.parse(String(row.scopes)).includes(scope));
+    const ceiling: Scope[] = JSON.parse(String(row.approved));
+    const enabled: Scope[] = JSON.parse(String(row.scopes));
+    const approved = allowed.filter(scope => ceiling.includes(scope));
+    const scopes = approved.filter(scope => enabled.includes(scope));
     return { id: String(row.id), owner: String(row.owner), name: String(row.name), created: Number(row.created),
       expires: Number(row.expires), lastUsed: row.lastUsed == null ? null : Number(row.lastUsed),
       revision: Number(row.revision), approved, scopes };
@@ -131,7 +133,7 @@ export class AgentAccess {
     if (body.revision !== info.revision) return 409;
     if (body.action === 'revoke') {
       this.db.prepare('DELETE FROM agents WHERE id=?').run(info.id);
-    } else if (body.action === 'permissions' && validScopes(body.scopes, info.approved)) {
+    } else if (!ownOnly && body.action === 'permissions' && validScopes(body.scopes, info.approved)) {
       this.db.prepare('UPDATE agents SET scopes=?,revision=revision+1 WHERE id=?')
         .run(JSON.stringify(body.scopes), info.id);
     } else return 400;

@@ -4,6 +4,7 @@ Use the root npm commands from [package.json](../package.json). The verification
 
 | Location | What belongs here |
 | --- | --- |
+| [wr.mjs](wr.mjs) | [Account-linked command line](../docs/AGENT_ACCESS.md) with browser sign-in and JSON output |
 | `scripts/verify-*.mjs` | Existing command entry points, including mode-specific observers and assertions |
 | [verify-arms-race.mjs](verify-arms-race.mjs) | Run `npm run verify:arms-race` with Comet Catcher Remake 1.8 installed. The [observer](verify-arms-race.lua) checks two synchronized clients through 25 minutes of PvP and 15 minutes against BARb. |
 | [verify/assets.mjs](verify/assets.mjs) | Asset cache lookup, engine AI discovery and helpers for sharing immutable assets with isolated runs |

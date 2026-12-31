@@ -1,0 +1,10 @@
+.agent-stack, .agent-panel { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; min-width:0; overflow-wrap:anywhere }
+.agent-stack { width:100%; max-width:1120px; margin:0 auto }
+.agent-stack [role=status]:empty { display:none }
+.agent-panel label { display:flex; gap:.75rem; align-items:flex-start; padding:.9rem; background:var(--bg-card); border-radius:8px; font-size:.9rem; cursor:pointer }
+.agent-panel label:has(:checked) { box-shadow:inset 3px 0 var(--accent) }
+.agent-panel input[type=checkbox] { flex:none; accent-color:var(--accent); width:1rem; height:1rem }
+.agent-panel small { display:block; color:var(--text-muted); font-family:var(--font-mono); margin-top:.4rem }
+.agent-panel .input { width:auto; max-width:100% }
+.agent-panel form input { text-transform:uppercase; font-family:var(--font-mono); letter-spacing:.1em }
+.agent-event { border-top:1px solid var(--border); padding-top:.8rem }

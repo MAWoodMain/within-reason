@@ -559,3 +559,19 @@ it('expires outstanding codes, persists approved devices and enforces revocation
   clock += 7 * 86400000;
   expect((await me(second.auth)).status).toBe(401);
 });
+
+it('limits hosts to creating new presets and prevents their credentials from accessing operations', async () => {
+  const user = await signup('host-cli@example.org');
+  await api('admin/accounts/' + user.id, { admin: false, can_host: true }, '', bootstrap, 'PATCH');
+  const { auth } = await grant(user, ['presets.create']);
+  const preset = { name: 'Host test', modOptions: { test: '1' } };
+  expect((await api(agents + 'presets', preset, '', auth)).status).toBe(201);
+  expect((await api(agents + 'presets', { ...preset, id: 'overwrite' }, '', auth)).status).toBe(400);
+  expect((await api(agents + 'scale', { revision: 0, spare: 0 }, '', auth)).status).toBe(403);
+  expect((await api(agents + 'status', undefined, '', auth)).status).toBe(403);
+  await api('admin/accounts/' + user.id, { admin: true, can_host: false }, '', bootstrap, 'PATCH');
+  expect((await api(agents + 'presets', preset, '', auth)).status).toBe(403);
+  expect((await api(agents + 'status', undefined, '', auth)).status).toBe(403);
+  expect((await api(agents + 'logout', {}, '', auth)).status).toBe(200);
+  expect((await api(agents + 'me', undefined, '', auth)).status).toBe(401);
+});

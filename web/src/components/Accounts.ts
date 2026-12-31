@@ -209,6 +209,7 @@ export function accountControls(user: PlayerAccount, manage = false) {
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const body = el('div', { className: 'account-options' },
     el('strong', { text: user.email }),
+    el('a', { text: 'Manage CLI access', attrs: { href: '/cli' } }),
     el('span', { className: 'field-hint', text: 'Player ID ' + user.id }),
     el('span', { className: 'field-hint', text: 'You stay signed in for 30 days after login.' }),
     el('span', { text: user.can_host ? 'Hosting enabled' : 'Ask an admin for hosting access.' }),

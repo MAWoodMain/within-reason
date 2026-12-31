@@ -9,5 +9,6 @@ Open **Admin portal** from the room browser. Use the navigation rail or the Brow
 | Operations | /admin/infrastructure for [workers](WORKER_SCALING.md) and /admin/releases for [deployments](ROLLING_UPDATES.md) |
 | Recovery | /admin/monitoring and /admin/backups for [alerts and recovery](RESILIENCE.md) |
 | Access | /admin/accounts and /admin/privacy on account-enabled servers |
+| Agents | /admin/agents, /admin/agents/permissions and /admin/audit for [linked installations](AGENT_ACCESS.md) |
 
 Select a match or player to open their own page. Match filters and the page offset travel with the link. Treat links containing player names and internal identifiers as private. Credentials never belong in the URL.

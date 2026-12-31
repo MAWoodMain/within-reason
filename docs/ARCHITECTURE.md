@@ -2,6 +2,10 @@
 
 For a system diagram, see [Architecture](../README.md#-architecture). Start with the workflow below that matches the behavior you want to change.
 
+## Machine access
+
+[Account-linked agents](AGENT_ACCESS.md) use the [account database](../server/src/security/agents.ts) and an isolated [versioned router](../server/src/routes/agents.ts). Extend the shared capability list and enforce the same account and scope checks on every new command. Keep privileged controller operations outside this router.
+
 ## Runtime capacity
 
 [Infrastructure](../server/src/orchestrator/infrastructure.ts) stores one revision per settings change. The [admin panel](../web/src/features/admin/InfrastructurePanel.ts) reads and updates it through authenticated GET and PUT requests to `/api/admin/infrastructure`. Writes include the last observed revision. A stale revision returns 409. [Server startup](../server/src/index.ts) binds the policy to local admission and lobby timers. [ServerPool](../server/src/orchestrator/serverPool.ts) checks the limit synchronously before claiming a UDP port.

@@ -11,6 +11,7 @@
   "scripts": {
     "pretest": "npm run build:server",
     "test": "vitest run",
+    "wr": "node scripts/wr.mjs",
     "strategy": "node scripts/strategy-library.mjs",
     "test:scripts": "node --test scripts/public-replays/observe.test.mjs scripts/strategy-library.test.mjs scripts/simulate-normal.test.mjs scripts/verify/harness.test.mjs",
     "install:campaign-review": "python3 -I scripts/campaign-review/install.py",

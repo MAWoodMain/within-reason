@@ -74,10 +74,11 @@ export function registerAgentRoutes(app: express.Express, admin: express.Router,
       const { agent } = identity;
       res.locals.identity = identity;
       res.once('finish', () => {
-        store.audit(agent.id, agent.owner, action, res.statusCode, res.locals.detail ?? '');
+        try { store.audit(agent.id, agent.owner, action, res.statusCode, res.locals.detail ?? ''); }
+        catch { console.warn('[Agents] Could not record command outcome'); }
       });
       if (scope && !agent.scopes.includes(scope)) return reply(res, 403);
-      if (scope && accounts!.privacy.required(agent.owner)) return reply(res, 428);
+      if (scope && accounts?.privacy.required(agent.owner)) return reply(res, 428);
       next();
     };
   }
