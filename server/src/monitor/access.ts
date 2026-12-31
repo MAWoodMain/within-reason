@@ -14,10 +14,10 @@ export function monitorKey(req: Request) {
   return credential && createHash('sha256').update(credential).digest('hex');
 }
 
-export type Grant = { digest: string; expires: number; actor: string; scopes: string[] };
+export type Grant = { digest: string; expires: number; actor: string; principal?: string; scopes: string[] };
 export function accessList(accounts: Accounts) {
   return accounts.agents.monitorGrants().filter(row => !accounts.privacy.required(row.owner)).map(row => ({
-    digest: row.digest, expires: row.expires, actor: row.actor,
+    digest: row.digest, expires: row.expires, actor: row.actor, principal:createHash("sha256").update(row.owner).digest("hex").slice(0,12),
     scopes: row.scopes.filter(scope => ['health.read','events.read','history.read','monitor.manage'].includes(scope)),
   }));
 }

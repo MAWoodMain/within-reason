@@ -121,6 +121,14 @@ export class MonitorStore {
     });
     this.last = s;
   }
+  compare() {
+    const releases=this.db.prepare(`SELECT data->>'release' AS build, count(*) samples,
+      round(avg(data->>'cpu'),1) cpu, round(avg(data->>'memory'),1) memory,
+      round(avg(data->>'disk'),1) disk FROM samples WHERE data->>'release' IS NOT NULL
+      GROUP BY build ORDER BY max(at) DESC LIMIT 2`).all() as unknown as {build:string;cpu:number;memory:number}[];
+    const first=this.db.prepare("SELECT data->>'memory' AS memory FROM samples WHERE at>=? ORDER BY at LIMIT 1").get(Date.now()-3600000);
+    return {releases,growth:(this.last?.memory ?? 0)-Number(first?.memory ?? 0)};
+  }
   status() {
     const first = Number(this.db.prepare('SELECT min(at) AS first FROM samples').get()?.first);
     const span = (this.last?.at ?? first) - first;

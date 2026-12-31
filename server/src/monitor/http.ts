@@ -1,3 +1,4 @@
+import { Automation, diagnose } from './automation.js';
 import { readFileSync } from 'node:fs';
 import express, { type Request } from 'express';
 import { monitorKey, type Grant } from './access.js';
@@ -19,7 +20,7 @@ export async function resolveGrant(req: Request) {
     result = await fetch('http://127.0.0.1:18453/api/monitor-access',{headers,redirect:'manual',signal:AbortSignal.timeout(1800)});
   } catch {
     // Never serve a cached grant following an explicit authentication rejection.
-    if (req.method !== 'GET') return;
+    if (req.method !== 'GET' && !(req.method==='POST' && req.path==='/automation' && req.body?.action==='stop')) return;
     try {
       const row = cachedGrant(key,JSON.parse(readFileSync('/feed/access.json','utf8')),Date.now());
       if (row) return { ...row, offline:true };
@@ -31,7 +32,7 @@ export async function resolveGrant(req: Request) {
   return { ...grant, offline:false };
 }
 
-export function monitorApp(store: MonitorStore, auth = resolveGrant) {
+export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({limit:'4kb'}));
@@ -45,12 +46,28 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant) {
     const grant = await auth(req);
     if (!grant || grant.expires <= Date.now()) return res.sendStatus(401);
     const writable = !grant.offline && grant.scopes.includes('monitor.manage');
-    const required = /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
+    if (automation && req.path==='/automation' && write) {
+      const code=automation.change(req.body,grant);
+      return res.status(code).json({ok:code<300,queued:code===202});
+    }
+    const required = /^\/(automation|diagnose)\/?$/i.test(req.path) ? ['events.read','health.read','history.read'] : /^\/status\/?$/i.test(req.path) ? ['health.read','history.read'] : ['events.read'];
     if (write ? !writable : !required.every(scope => grant.scopes.includes(scope))) return res.sendStatus(403);
+    res.locals.grant=grant;
     res.locals.actor = grant.actor;
     res.locals.writable = writable;
     res.locals.offline = grant.offline;
     next();
+  });
+  api.get('/automation', (_req,res) => {
+    if (!automation) return res.sendStatus(503);
+    const {principal,scopes,offline}=res.locals.grant;
+    res.json({...automation.view(),principal,scopes,offline});
+  });
+  api.get('/diagnose',(req,res)=>{
+    const id=req.query.id===undefined?undefined:Number(req.query.id);
+    const report=diagnose(store,id);
+    if (!report) return res.sendStatus(404);
+    res.json(report);
   });
   api.get('/session', (_req,res) => res.json({authenticated:true}));
   api.get('/status', (_req,res) => res.json({...store.status(),writable:res.locals.writable,offline:res.locals.offline}));

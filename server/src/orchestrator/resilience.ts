@@ -21,6 +21,7 @@ export class Resilience {
   private started = Date.now();
   private timer;
   private failed = false;
+  get backupFailed() { return this.failed; }
   private revision = 0;
   policy = defaults;
 
@@ -68,7 +69,8 @@ export class Resilience {
     const memory = Math.round(100*(1-freemem()/totalmem()));
     const load = Math.round(100*loadavg()[0]/availableParallelism());
     try {
-      if (this.dir && p.hours && now-parseInt(this.files()[0] ?? '0') >= p.hours*3600000) this.backup();
+      if (this.dir && p.hours && (!this.failed || process.env.WR_GATEWAY!=='1') &&
+          now-parseInt(this.files()[0] ?? '0') >= p.hours*3600000) this.backup();
     } catch { this.failed = true; }
     try {
       this.db.prepare('INSERT OR REPLACE INTO samples VALUES(?,?,?,?,?)')
@@ -109,7 +111,9 @@ export class Resilience {
       if (typeof body.name!=='string' || !Number.isSafeInteger(body.since)) return 400;
       return this.db.prepare('UPDATE alerts SET ack=1 WHERE name=? AND since=?').run(body.name,body.since).changes ? 200 : 409;
     }
-    if (body.action==='backup') { this.backup(); return 200; }
+    if (body.action==='backup') {
+      try { this.backup(); return 200; } catch { this.failed=true; return 503; }
+    }
     let policy = body.policy;
     if (body.action==='restore') {
       if (!this.files().includes(body.file)) return 400;

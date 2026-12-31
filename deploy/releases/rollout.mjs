@@ -9,9 +9,66 @@ export function initial(current) {
 
 export function controller(s, host, save) {
   const pool = scaler(host);
+  const guard=host.guard;
+  let unhealthySince;
+  async function maintenance(request) {
+    if (!guard || s.job || request.action) return false;
+    const proposal=guard.proposal();
+    if (proposal) {
+      if (!guard.claim(proposal)) return true;
+      const label='Request #'+proposal.id;
+      try {
+        if (!host.call('authorize',proposal).ok || guard.policy().stopped || Date.now()>=proposal.expires)
+          throw Error('Authorisation expired');
+        if (proposal.action==='deploy' || proposal.action==='rollback') {
+          const target=proposal.action==='deploy'?s.candidate:s.previous;
+          if (proposal.revision!==s.revision || !target || target.sha!==proposal.sha) throw Error('Stale target');
+          await command(proposal.action);
+          guard.log(label,'queued '+target.sha.slice(0,10));
+          return true;
+        }
+        if (proposal.action==='lobby') {
+          if (!request.resilience?.persistRooms || !guard.due('lobby',600000,2) ||
+              !host.call('lock').locked) throw Error('Lobby busy');
+          try {
+            if (guard.policy().stopped || Date.now()>=proposal.expires) throw Error('Cancelled');
+            guard.start('lobby','Lobby restart');
+            host.restartLobby();
+            await host.ready((s.lobby??s.current).sha);
+          } finally { host.call('unlock'); }
+        } else {
+          if (!guard.due('backup')) throw Error('Cooldown');
+          guard.start('backup','Backup');
+          if (!host.call('backup').verified) throw Error('Invalid backup');
+        }
+        guard.log(label,'verified');
+      } catch { guard.log(label,'failed or precondition changed'); }
+      return true;
+    }
+    if (request.backupFailed && request.resilience?.hours && guard.allowed('backup') && guard.due('backup')) {
+      guard.start('backup','Backup retry');
+      try { guard.log('Backup retry',host.call('backup').verified?'verified':'invalid'); }
+      catch { guard.log('Backup retry','failed'); }
+      return true;
+    }
+    // Only an unhealthy component actually running the newly installed revision
+    // can trigger a post-release rollback. Never infer failure from a missing feed.
+    const bad=s.previous && Date.now()-s.deployedAt<300000 && guard.allowed('rollback') &&
+      host.serviceStatus()?.some(row=>row.sha===s.current.sha && row.state==='unhealthy');
+    if (!bad) unhealthySince=undefined;
+    else if (Date.now()-(unhealthySince??=Date.now())>=60000 && guard.due('rollback',3600000,1)) {
+      guard.start('rollback','Rollback '+s.current.sha.slice(0,10));
+      s.failed=s.current.sha;
+      unhealthySince=undefined;
+      begin(s.previous,true);
+      return true;
+    }
+    return false;
+  }
   function commit(message, audit = true) {
     if (message === s.message && !audit) return;
     s.message = message;
+    if (audit) guard?.log('Release',message);
     if (audit) s.history = [new Date().toISOString() + ' · ' + message, ...s.history].slice(0, 10);
     s.revision++;
     save(s);
@@ -51,7 +108,7 @@ export function controller(s, host, save) {
       if (host.split && !release.parts) return commit('Image missing service fingerprints', !!action);
       s.checked = Date.now();
       if (release.sha !== s.current.sha) s.candidate = release;
-      if (s.candidate && s.automatic && release.sha !== s.failed) begin(release, false);
+      if (s.candidate && s.automatic && !guard?.policy().stopped && release.sha !== s.failed) begin(release, false);
       else commit(!s.candidate ? 'Up to date' : release.sha === s.failed ?
         'Failed release held for manual retry' : 'Update available', !!action || !!s.candidate);
       save(s);
@@ -84,6 +141,7 @@ export function controller(s, host, save) {
     await deployServices(job, host, commit);
     if (job.full === false) {
       if (!job.restore) s.previous = job.from;
+      s.deployedAt=job.rollback?0:Date.now();
       s.lobby ??= s.current;
       s.current = job.to;
       delete s.job;
@@ -146,17 +204,23 @@ export function controller(s, host, save) {
       return commit('Waiting for remaining games or worker heartbeats', false);
     }
     if (!job.restore) s.previous = job.from;
+      s.deployedAt=job.rollback?0:Date.now();
     delete s.job;
     commit((job.rollback ? 'Rolled back to ' : 'Deployed ') + h.build.slice(0, 10));
   }
   async function tick() {
     if (!s.job?.swapping) {
-      if (!s.job) host.recover?.(s.policy);
+      if (!s.job && (!guard || guard.allowed('services'))) host.recover?.(s.policy,guard);
       const request = host.call('report', status());
       if (JSON.stringify(s.policy)!==JSON.stringify(request.resilience)) {
         s.policy = request.resilience;
         save(s);
       }
+      if (guard?.policy().stopped && !s.job?.restore) {
+        if (request.action) commit('Automation stopped · command declined');
+        return;
+      }
+      if (await maintenance(request)) return;
       const started = Date.now();
       await command(request.revision === s.revision ? request.action : undefined);
       // Never act on a snapshot taken before a potentially slow image pull.
@@ -167,6 +231,7 @@ export function controller(s, host, save) {
     }
     const job = s.job;
     if (!job) return;
+    if (guard?.policy().stopped && !job.swapping && !job.restore) return;
     try { await step(job); } catch {
       if (!job.swapping && !job.replacing && !job.changing) {
         return commit('Waiting for lobby or pinned images', false);

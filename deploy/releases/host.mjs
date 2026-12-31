@@ -97,14 +97,14 @@ export function host() {
   let stats = new Map();
   function inventory() {
     // Request only lifecycle and revision fields, never the environment.
-    const format = '{{json .Name}} {{.State.Status}} {{.State.StartedAt}} {{index .Config.Labels "org.opencontainers.image.revision"}}';
+    const format = '{{json .Name}} {{.State.Status}} {{.State.StartedAt}} {{index .Config.Labels "org.opencontainers.image.revision"}} {{.RestartCount}}';
     const existing = new Set(docker(['ps','-a','--format','{{.Names}}']).split('\n'));
     const present = names.filter(name => existing.has(name));
     const rows = new Map();
     if (present.length) {
       for (const line of docker(['inspect','--type','container','--format',format,...present]).split('\n')) {
-        const [name, state, started, build] = line.split(' ');
-        rows.set(JSON.parse(name).slice(1), { state, started: Date.parse(started), build });
+        const [name, state, started, build, restarts] = line.split(' ');
+        rows.set(JSON.parse(name).slice(1), { state, started: Date.parse(started), restarts:Number(restarts), build });
       }
     }
     if (Date.now() - sampled > 30000) {
@@ -129,7 +129,10 @@ export function host() {
   function change(slot, action) {
     const name = names[slot - 1];
     if (!name) throw Error('Invalid slot');
-    if (action === 'Start') {
+    if (action === 'Replace') {
+      docker(['compose','-p',stack.name,'-f',stackFile,'up','-d','--no-deps','--pull','never',
+        '--force-recreate','slot'+slot],undefined,90000);
+    } else if (action === 'Start') {
       docker(['compose','-p',stack.name,'-f',stackFile,'up','-d','--no-deps','--pull','never',
         '--no-recreate','slot' + slot], undefined, 90000);
     } else if (action === 'Stop' || action === 'Restart') {
@@ -189,16 +192,22 @@ export function host() {
       docker(['exec',id,'touch','/tmp/wr-promoted']);
       serviceTime = 0;
     },
-    recover(policy) {
+    restartLobby() { docker(['restart','-t','30',lobby],undefined,60000); },
+    recover(policy,guard) {
       if (!split || !policy?.autoRecover) { failures.clear(); return; }
       for (const {role,state} of serviceStatus()) {
-        if (role==='lobby' && !policy.persistRooms) continue;
+        if (role==='lobby') continue;
         if (state!=='unhealthy') { failures.delete(role); continue; }
         const now = Date.now();
         if (!failures.has(role)) failures.set(role,now);
         if (now-failures.get(role)<60000) continue;
         failures.set(role,now+540000);
-        if (inspect(role).state==='unhealthy') docker(['restart','-t','30',stack.services[role].container_name],undefined,45000);
+        if (inspect(role).state!=='unhealthy' || (guard && (!guard.allowed('services') || !guard.due(role,600000)))) continue;
+        guard?.start(role,'Restart '+role);
+        try {
+          docker(['restart','-t','30',stack.services[role].container_name],undefined,45000);
+          guard?.log('Restart '+role,'awaiting health check');
+        } catch { guard?.log('Restart '+role,'failed'); throw Error('Restart failed'); }
       }
     },
     count, call, discover, inventory, change, split, healthy, serviceStatus,

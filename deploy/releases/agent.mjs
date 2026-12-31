@@ -1,3 +1,4 @@
+import { governor } from './automation.mjs';
 import { fork } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { setTimeout as wait } from 'node:timers/promises';
@@ -24,6 +25,7 @@ function startCollector() {
   child.once("exit", () => setTimeout(startCollector, 10000));
 }
 if (adapter.split) startCollector();
+if (adapter.split) adapter.guard=governor();
 const agent = controller(state, adapter, value => persist(file, value));
 for (;;) {
   try { await agent.tick(); } catch { console.warn('Release controller waiting for host or lobby'); }

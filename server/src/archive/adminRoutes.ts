@@ -1,3 +1,4 @@
+import { accessList } from '../monitor/access.js';
 import { registerAgentRoutes } from '../routes/agents.js';
 import { campaignDiagnostics } from './campaignDiagnostics.js';
 import { historyReview } from '../metrics/historyReview.js';
@@ -956,6 +957,15 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     if (!req.is('application/json')) return res.sendStatus(415);
     return res.sendStatus(deps.infrastructure.requestRelease(req.body));
   });
+  adminRouter.post('/automation/authorize',(req,res)=>{
+    if (!deps.accounts || !extractBearerHeader(req).present) return res.sendStatus(403);
+    const {actor,reviewer,action}=req.body;
+    const scope=['deploy','rollback'].includes(action)?'releases.'+action:'automation.request';
+    const grants=accessList(deps.accounts);
+    const from=grants.find(g=>g.actor===actor&&g.scopes.includes(scope));
+    const to=grants.find(g=>g.actor===reviewer&&g.scopes.includes(scope)&&g.scopes.includes('automation.approve'));
+    res.json({ok:!!from && !!to && from.principal!==to.principal});
+  });
   adminRouter.put('/workers/fence', (req, res) => {
     if (!deps.workerPool || !extractBearerHeader(req).present) return res.sendStatus(403);
     const { revision, slot, fenced, lastFinished } = req.body ?? {};
@@ -968,7 +978,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     const request = deps.infrastructure.reportRelease(req.body);
     if (!request) return res.sendStatus(400);
     const { revision, settings } = deps.infrastructure.snapshot();
-    return res.json({ ...request, resilience: deps.resilience?.policy, pool: { ...deps.workerPool?.poolSnapshot(), revision,
+    return res.json({ ...request, backupFailed:deps.resilience?.backupFailed, resilience: deps.resilience?.policy, pool: { ...deps.workerPool?.poolSnapshot(), revision,
       maximum: settings.maxGameServers, policy: settings.scaling } });
   });
   adminRouter.all('/resilience', (req,res) => {

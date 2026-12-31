@@ -201,7 +201,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       const key = monitorKey(req);
       const grant = key && accessList(accounts).find(g => g.digest === key);
       if (!grant) return res.sendStatus(401);
-      return res.json({actor:grant.actor,scopes:grant.scopes,expires:grant.expires});
+      return res.json({actor:grant.actor,principal:grant.principal,scopes:grant.scopes,expires:grant.expires});
     });
   }
   registerAccountRoutes({

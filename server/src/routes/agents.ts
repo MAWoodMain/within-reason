@@ -136,18 +136,8 @@ export function registerAgentRoutes(app: express.Express, admin: express.Router,
     reply(res, infra.update({ revision, settings: { ...settings, scaling: { ...settings.scaling, spare } } },
       'Agent ' + identity(res).agent.id));
   });
-  for (const action of ['deploy', 'rollback'] as const) {
-    api.post('/' + action, allow(action, action === 'deploy' ? 'releases.deploy' : 'releases.rollback'), (req, res) => {
-      const { revision, sha } = req.body;
-      const report = infra.releaseStatus();
-      if (typeof sha !== 'string' || !/^[a-f0-9]{40}$/.test(sha) || Object.keys(req.body).length !== 2) return reply(res, 400);
-      if (sha !== (action === 'deploy' ? report?.candidate : report?.previous)) return reply(res, 409);
-      res.locals.detail = sha;
-      const result = infra.requestRelease({ revision, action });
-      if (result !== 202) return reply(res, result);
-      res.status(202).json({ queued: true, action, sha });
-    });
-  }
+  // Agent deployments now require a revision-bound proposal and independent approval.
+  api.post(['/deploy','/rollback'], (_req,res)=>res.sendStatus(410));
   api.use((_req, res) => reply(res, 404));
   app.use('/api/v1/agents', api);
 }

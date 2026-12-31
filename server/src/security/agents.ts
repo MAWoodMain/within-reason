@@ -125,7 +125,7 @@ export class AgentAccess {
       JOIN accounts ON accounts.id=sessions.account_id WHERE admin=1 AND expires>?`).all(now)
       .map(row => ({ owner: String(row.account_id), digest: String(row.digest), expires: Number(row.expires),
         actor: 'admin ' + hash(String(row.account_id)).slice(0,12),
-        scopes: ['health.read','history.read','events.read','monitor.manage'] }));
+        scopes: ['health.read','history.read','events.read','monitor.manage','automation.request','automation.manage','automation.approve','releases.deploy','releases.rollback'] }));
     return [...agents,...sessions];
   }
   authenticate(token: string) {
