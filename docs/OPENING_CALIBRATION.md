@@ -2,6 +2,8 @@
 
 **Keep both queues and leave unit balance unchanged.** One Technical buys time for a Worker and a Scorpion while retaining early contact. Two Technicals put more pressure on constructors by three minutes and supported a stronger five-minute economy in this controller. The cheaper opening also produced more early game endings. Neither result isolates unit strength.
 
+The [persistent route follow-up](EXPANSION_ROUTES.md) repeats this comparison with progress-aware retries and a separate outer approach. The measurements below describe the original controller.
+
 ## Dust versus the expanding Cortex opponent
 
 [All scripted measurements](padl/calibration.csv) cover 56 isolated Recoil 2026.09.03 games on BAR test-32317-cc6cdd6. Each cell below summarizes eight attacks unless marked. Times are median elapsed seconds, counts are medians except where summed.

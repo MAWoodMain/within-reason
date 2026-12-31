@@ -65,7 +65,7 @@ In mirrored stock tests against Armada the factory finished at 97.8–98.8s vers
 
 ## Four faction tests on Ravaged Remake
 
-The [expansion calibration and one-Technical comparison](OPENING_CALIBRATION.md) follow these initial tests. The original commands below retain their original queues.
+The [expansion calibration and one-Technical comparison](OPENING_CALIBRATION.md) follow these initial tests. [Route trials](EXPANSION_ROUTES.md) extend the comparison to expansion corridors and approach terrain. The original commands below retain their original queues.
 
 The [Flea controller](../scripts/verify-flea.lua) ran 60 six-minute scenarios with normal resources on BAR test-32317-cc6cdd6. Each condition used seeds 101 and 307 and both start orientations. See [measurements](padl/flea.csv) and [PADL experiment records](padl/experiments.jsonl). Two initial Dust defender runs failed a verifier assertion that expected the attacking scout in the defending queue. Both were repeated with the correct defender check. No failed trial was scored.
 

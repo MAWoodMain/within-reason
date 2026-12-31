@@ -24,6 +24,12 @@ STATE.positions tuples are [entity, position, complete, opponent_sensor, build_t
 
 START_BUILD means UnitCreated including initial units. FINISH_BUILD means UnitFinished. Both carry subject_id, builder_id if known, metal_cost, factory and mobile_armed. DESTROY carries killer_id when resolved. A missing completion does not prove cancellation. ORDER records UnitCommand with command ID, build_def, selected position/target fields, shift and Lua flags. It can include automation. Explicit CANCEL is reserved for confirmed cancellation. TRANSFER records from_team. LOS_ENTER, LOS_EXIT, RADAR_ENTER and RADAR_EXIT use subject_id in the private truth stream. DAMAGE groups positive damage by source, target, owners, paralyser status and simulation second. frame is the first hit, last_frame the last, hits the count and amount the sum of engine damage. Position is from the first hit. Destruction and damage are separate.
 
+## Map-specific strategy evidence
+
+For [Ravaged route tests](../EXPANSION_ROUTES.md), STRATEGY can include an optional routes list. Each entry records rule_version, map revision, mobility class if known, lane, estimated crossing frame, evidence sequence numbers and observation window. Keep a planned waypoint, an issued command and a sampled crossing separate. Compare strategies within compatible starts, terrain and mobility classes. An observed crossing does not establish intent, path safety or the reason for a detour.
+
+The [ravaged-1 reader](../../scripts/simulation/ravaged-routes.mjs) derives the first observed outbound crossing per completed armed mobile during the first 180 seconds. It references completion and two adjacent STATE samples. It reports aggregate seat coverage only. Missing samples break interpolation. Other maps need separate geometry and validation. Expansion assignments, retry reasons, terrain sampling and waypoint visits are scripted telemetry only.
+
 ## Offline interpretation
 
 All derived records use rule_version and reference facts. Study rule duel-1 uses these definitions.

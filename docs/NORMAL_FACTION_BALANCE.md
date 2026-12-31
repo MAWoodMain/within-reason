@@ -1,6 +1,6 @@
 # Standard faction balance plan
 
-See the [120-duel study](BAR_REPLAY_STUDY.md) for replay-derived opponent profiles and the [initial plan](BAR_REPLAY_PLAN.md) for sampling goals. See [opening calibration](OPENING_CALIBRATION.md) for the sustained expansion and paired Technical trials.
+See the [120-duel study](BAR_REPLAY_STUDY.md) for replay-derived opponent profiles and the [initial plan](BAR_REPLAY_PLAN.md) for sampling goals. See [opening calibration](OPENING_CALIBRATION.md) for the sustained expansion and paired Technical trials, followed by [persistent expansion and terrain-aware attacks](EXPANSION_ROUTES.md).
 
 For the five matchups added by The Pelagic Assembly, see the [Pelagic ground trials](PELAGIC_BALANCE.md).
 

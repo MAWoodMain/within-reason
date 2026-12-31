@@ -31,3 +31,8 @@ For [sustained expansion and Technical comparisons](../docs/OPENING_CALIBRATION.
 [expansion-targets.mjs](simulation/expansion-targets.mjs) aggregates the private study and
 [calibration.mjs](simulation/calibration.mjs) checks calibrated logs against five-second
 snapshots. Use the Cortex mirror to check stock timings before comparing Dust queues.
+
+[Route trials](../docs/EXPANSION_ROUTES.md) add opt-in persistent expansion and outer
+attacks. [route-pairs.mjs](simulation/route-pairs.mjs) checks and compares complete
+mirrored Dust matrices. [ravaged-routes.mjs](simulation/ravaged-routes.mjs) summarizes
+observed midline crossings in the private replay evidence.

@@ -1,3 +1,4 @@
+import { routePairs } from './simulation/route-pairs.mjs';
 import { readPadl } from './simulation/read-padl.mjs';
 // node --test scripts/simulate-normal.test.mjs
 import { counterDatabase } from './simulation/counter-db.mjs';
@@ -262,4 +263,25 @@ test('Ravaged midline uses spawn orientation and consecutive samples, once per m
   assert.deepEqual(results[1].evidence, [2, 3, 4]);
   rows.splice(4, 2);
   for await (const r of routeEvidence(rows)) assert.equal(r.kind, 'seat');
+});
+
+test('route comparisons require both starts and drop only censored measurements', () => {
+  const rows = [];
+  for (const reverse of [0, 1]) {
+    for (const opening of ['one', 'two']) {
+      for (const approach of ['hold', 'standard', 'outer']) {
+        rows.push({ team: 1, faction: 'dust', seed: 42, opening, approach, reverse,
+          live300: opening === 'two' ? 12 : reverse ? null : 13, worker: opening === 'two' ? 90 : 75 });
+      }
+    }
+  }
+  const paired = routePairs(rows);
+  const live = paired.find(r => r.metric === 'live300');
+  assert.equal(live.paired, 1);
+  assert.equal(live.higher, 1);
+  assert.equal(live.missing, 1);
+  assert.equal(paired.find(r => r.metric === 'worker').median, -15);
+  assert.throws(() => routePairs(rows.slice(0, 6)), /Incomplete/);
+  assert.throws(() => routePairs(rows.slice(1)), /Incomplete/);
+  assert.throws(() => routePairs([...rows, rows[0]]), /unique/);
 });
