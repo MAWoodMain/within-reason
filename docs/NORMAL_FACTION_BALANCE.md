@@ -1,5 +1,7 @@
 # Standard faction balance plan
 
+See the proposed [public BAR replay pilot](BAR_REPLAY_PLAN.md) for calibrating openings against real players by OpenSkill band.
+
 For the five matchups added by The Pelagic Assembly, see the [Pelagic ground trials](PELAGIC_BALANCE.md).
 
 Dust Column and The Order of the Last Toll should have viable openings and counters against Armada, Cortex and Legion without erasing their different strengths. Keep stock definitions untouched. Use the two private packs, Tier Start off, no shared unlocks, no commander modifiers and normal resources for match tests. Use local isolated Recoil profiles only. No deployment or player data is required.
