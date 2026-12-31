@@ -10,14 +10,14 @@
 // Append --union to --starts or --quick-* for a Union / Dust pairing.
 // All-pairs combat: --normal-arena [--counters] [--union] [--pelagic] [--seed=N].
 // Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--opening=scouts|raiders [--peace]] [--seed=N].
-// Ravaged Remake: --normal-campaign <defender> <attacker> --flea [--reverse] [--peace] [--adaptive] [--no-tower] [--knowledge=unfamiliar|informed|experienced] [--seed=N].
+// Ravaged Remake: --normal-campaign <defender> <attacker> --flea [--calibrated [--one-technical]] [--reverse] [--peace] [--adaptive] [--no-tower] [--knowledge=unfamiliar|informed|experienced] [--seed=N].
 // Use one isolated profile per player, plus stock BARb or NullAI opponents.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { validateOpening } from './simulation/matchups.mjs';
+import { validateCalibration, validateOpening } from './simulation/matchups.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -64,6 +64,7 @@ const factions = {union: 'The Union of Independent Appliances', pelagic: 'The Pe
 const [home, away] = normal ? args.splice(1, 2) : [];
 validateOpening(opening, { away, comet: args.includes('--comet'), late: args.includes('--late'), flank: args.includes('--flank') });
 const flea = normal && args.includes('--flea');
+const { calibrated, oneTechnical } = validateCalibration({ home, away, flea, args });
 const knowledge = args.find(arg => arg.startsWith('--knowledge='))?.slice('--knowledge='.length);
 if (knowledge !== undefined && (!flea || home !== 'armada' || away !== 'dust' ||
     !['unfamiliar', 'informed', 'experienced'].includes(knowledge))) {
@@ -96,7 +97,7 @@ const flags = special && union ? ['--union', '--special', '--sea']
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (arena && !union && !pelagic) flags.push('--counters');
 if (knowledge) flags.push('--knowledge=' + knowledge);
-if (flea) flags.push('--flea', '--peace', '--adaptive', '--no-tower');
+if (flea) flags.push('--flea', '--calibrated', '--one-technical', '--peace', '--adaptive', '--no-tower');
 if (normal && opening) flags.push('--opening=' + opening, '--peace');
 if (mechanics) flags.push('--pelagic');
 if (deployment || quickStart || preview || arena || menus) flags.push('--pelagic', '--union');
@@ -191,6 +192,7 @@ function campaignConfig() {
   const fields = [
     `home="${home}"`, `away="${away}"`, `comet=${comet}`,
     ...['flank', 'late', 'peace', 'adaptive'].map(key => `${key}=${args.includes('--' + key)}`),
+    `calibrated=${calibrated}`, `oneTechnical=${oneTechnical}`,
     `noTower=${args.includes('--no-tower')}`,
   ];
   if (opening) fields.push(`opening="${opening}"`);

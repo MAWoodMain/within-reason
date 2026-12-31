@@ -4,7 +4,8 @@ import { counterDatabase } from './simulation/counter-db.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readArena, simulate } from './simulate-normal.mjs';
-import { campaignPairs, validateOpening } from './simulation/matchups.mjs';
+import { calibrationRows } from './simulation/calibration.mjs';
+import { campaignPairs, validateCalibration, validateOpening } from './simulation/matchups.mjs';
 
 const names = ['order', 'dust', 'armada', 'cortex', 'legion'];
 const formations = 'wheel foot line brawler husher flame escort armor armor_mix shock augur platoon assault lance tank_hunter heavy_mix';
@@ -166,4 +167,47 @@ test('PADL ignores exact repeats and rejects conflicting or unordered evidence',
   await assert.rejects(collect([header, event, { ...event, seat: 1 }]), /Conflicting/);
   await assert.rejects(collect([header, event, { ...event, frame: 5, seq: 2 }]), /Unsorted/);
   await assert.rejects(collect([event]), /header/);
+});
+
+test('one Technical needs the calibrated Dust queue and the expansion opponent', () => {
+  const trial = { home: 'cortex', away: 'dust', flea: true, args: ['--calibrated', '--one-technical'] };
+  assert.deepEqual(validateCalibration(trial), { calibrated: true, oneTechnical: true });
+  for (const change of [{ away: 'armada' }, { home: 'dust' }, { flea: false },
+    { args: ['--one-technical'] }, { args: ['--calibrated', '--adaptive'] }]) {
+    assert.throws(() => validateCalibration({ ...trial, ...change }));
+  }
+});
+
+test('calibration keeps missing hits distinct from zero and checks both sides through six minutes', () => {
+  const lines = [
+    '1.2 Beyond All Reason test-123 fixture verify-flea.lua --normal-campaign cortex dust --flea --calibrated --one-technical --seed=17',
+    'Campaign pack fixture.sdz',
+  ];
+  for (const team of [0, 1]) {
+    lines.push(`WR_FACTIONS flea start team=${team} faction=${team ? 'dust' : 'cortex'} fps=20`);
+    lines.push(`WR_FACTIONS flea unit team=${team} role=worker n=1 f=1610`);
+    for (let t = 5; t <= 360; t += 5) {
+      lines.push(`WR_FACTIONS flea economy team=${team} t=${t} live=3 income=8 wind=10`);
+      lines.push(`WR_FACTIONS flea state team=${team} t=${t} mex=4 lost=1 workersLost=0`);
+    }
+  }
+  lines.push('WR_FACTIONS flea hit team=1 f=2200', 'WR_FACTIONS PASS flea');
+  const log = lines.join('\n');
+  const [home, away] = calibrationRows([log]);
+  assert.equal(home.hit, null);
+  assert.equal(away.opening, 'one');
+  assert.equal(away.hit, 110);
+  assert.equal(away.worker, 80.5);
+  assert.equal(away.live300, 3);
+  const short = lines.filter(l => !/ t=3(05|[1-6]\d) /.test(l)).join('\n')
+    .replace('WR_FACTIONS PASS flea', '[f=6002] Error: Lua callin=GameOver "zzz_verify_factions.lua"]:309: early termination');
+  assert.throws(() => calibrationRows([short]), /Incomplete/);
+  const [early] = calibrationRows([short], { recoverGameOver: true });
+  assert.equal(early.live300, 3);
+  assert.equal(early.live360, null);
+  assert.equal(early.recovered, 1);
+  assert.throws(() => calibrationRows([log, log]), /Duplicate/);
+  assert.throws(() => calibrationRows([log.replace('live=3', 'live=4')]), /snapshots/);
+  assert.throws(() => calibrationRows([log.replace('PASS', 'FAIL')]), /Incomplete/);
+  assert.throws(() => calibrationRows([log, log.replace('test-123', 'test-456')]), /Mixed/);
 });

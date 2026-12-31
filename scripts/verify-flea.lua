@@ -43,8 +43,9 @@ local function start(t,name)
     assert(UnitDefs[Spring.GetUnitDefID(com)].name==r.com,"commander "..name)
     local x,_,z=Spring.GetUnitPosition(com)
     local dir=x<2560 and 1 or -1
-    local s={r=r,x=x,z=z,dir=dir,team=t,com=com,army={},builders={},counts={},mexLost=0,workerLost=0,defence=0}
+    local s={r=r,x=x,z=z,dir=dir,team=t,com=com,army={},builders={},counts={},live={},sites={},completed={},mexLost=0,workerLost=0,defence=0}
     teams[t]=s
+    if config.calibrated then log("start team=%d faction=%s x=%d z=%d fps=%d",t,name,x,z,fps) end
     local function site(role,dx,dz)
         local p=point(x+dir*dx,z+dir*dz)
         p[4]=dir==1 and 2 or 0
@@ -59,14 +60,40 @@ local function start(t,name)
     local finder=assert(GG.resource_spot_finder)
     for _,m in ipairs(finder.metalSpotsList or finder.metalSpots) do
         local dx,dz=dir*(m.x-x),dir*(m.z-z)
-        if dx*dx+dz*dz<850^2 then
+        if dx*dx+dz*dz < (config.calibrated and 2650 or 850)^2 then
             spots[#spots+1]={dx=dx,dz=dz,d=dx*dx+dz*dz}
         end
     end
     table.sort(spots,function(a,b) return a.d<b.d or a.d==b.d and a.dx<b.dx end)
     assert(#spots>=4,"insufficient deposits")
     for i=1,4 do log("spot team=%d n=%d x=%d z=%d",t,i,spots[i].dx,spots[i].dz) end
-    for i=1,2 do build("mex",spots[i].dx,spots[i].dz) end
+    for i=1,2 do
+        local m=spots[i]
+        -- Build on the near edge of the two broad starting deposits.
+        local inset=config.calibrated and 48 or 0
+        build("mex",m.dx+(m.dx>0 and -inset or inset),m.dz)
+    end
+    if config.calibrated then
+        s.sites=spots
+        for _,m in ipairs(spots) do
+            m.p=point(x+dir*m.dx,z+dir*m.dz)
+            m.p[4]=dir==1 and 2 or 0
+        end
+        if t==0 then
+            -- The three-extractor Cortex start observed on Ravaged.
+            build("mex",spots[3].dx,spots[3].dz)
+            build("wind",64,-352)
+            build("wind",64,-416)
+            build("wind",0,-352)
+            build("factory",176,-240)
+            build("wind",0,-416)
+            build("wind",-16,-272)
+            build("wind",48,-272)
+            build("solar",-128,-224)
+            build("solar",-224,-224)
+            return
+        end
+    end
     build("wind",-96,-64)
     build("wind",-96,-128)
     build("wind",-32,-64)
@@ -75,13 +102,19 @@ local function start(t,name)
     build("factory",144,-112)
     build("wind",-96,64)
     build("solar",-96,160)
-    build("solar",16,160)
+    -- Dust reserves the second solar's metal for expansion.
+    if not (config.calibrated and name=="dust") then build("solar",16,160) end
     build("wind",32,64)
-    s.spots={site("mex",spots[3].dx,spots[3].dz),site("mex",spots[4].dx,spots[4].dz)}
+    if not config.calibrated then
+        s.spots={site("mex",spots[3].dx,spots[3].dz),site("mex",spots[4].dx,spots[4].dz)}
+    end
 end
 local function queue(s,u)
     local prefix = s.team==1 and {"scout","scout","worker","scout","scout","worker",
         "raider","raider","raider","worker","worker"} or {"worker","raider","raider","worker"}
+    if config.calibrated and s.team==0 then
+        prefix={"worker","raider","raider","raider","worker","raider","raider","raider","worker"}
+    end
     if s.team==0 and config.knowledge then
         -- Frozen before play. No live lookup of the opposing queue or composition.
         local policies={
@@ -91,11 +124,21 @@ local function queue(s,u)
         }
         prefix=policies[config.knowledge]
     end
+    if config.calibrated and s.team==1 and config.away=="dust" then
+        s.followup={"worker","raider","raider","worker","raider"}
+        prefix=config.oneTechnical and {"scout","worker"} or {"scout","scout","worker"}
+    end
     for _,role in ipairs(prefix) do command(u,-UnitDefNames[s.r[role]].id,{}) end
-    for i=1,8 do command(u,-UnitDefNames[s.r.raider].id,{},{"shift"}) end
+    if not s.followup then
+        for i=1,8 do command(u,-UnitDefNames[s.r.raider].id,{},{"shift"}) end
+    end
     local cmds=Spring.GetFactoryCommands(u,#prefix)
     for i,role in ipairs(prefix) do assert(cmds[i] and cmds[i].id==-UnitDefNames[s.r[role]].id,role) end
-    command(s.com,CMD.GUARD,{u},{"shift"})
+    if config.calibrated then
+        s.builders[s.com]={ready=Spring.GetGameFrame(),opening=true}
+    else
+        command(s.com,CMD.GUARD,{u},{"shift"})
+    end
 end
 local function finished(u,d,t)
     local s=teams[t]
@@ -109,26 +152,33 @@ local function finished(u,d,t)
     local c=s.counts
     c[role]=(c[role] or 0)+1
     log("unit team=%d role=%s n=%d cost=%d f=%d",t,role,c[role],def.metalCost,Spring.GetGameFrame())
+    s.completed[u]=true
+    if role=="mex" then s.live[u]=true end
     if role=="tower" then s.defence=s.defence+def.metalCost end
     if role=="factory" then
         s.factory=u
         queue(s,u)
     elseif role=="worker" then
+        if s.followup then s.resumeBy=Spring.GetGameFrame()+25*fps end
         if c.worker<=2 then
-            -- Wait for the vehicle to leave the factory before routing it.
-            s.builders[u]={ready=Spring.GetGameFrame()+3*fps,spot=s.spots[c.worker]}
+            -- Let the constructor clear the factory before routing it.
+            s.builders[u]={ready=Spring.GetGameFrame()+3*fps,spot=s.spots and s.spots[c.worker]}
         else
-            -- Keep the opening affordable with additional power, then assist.
             if c.worker==3 then
+                local offset=config.calibrated and 352 or 288
                 for i=1,4 do
-                    local p=point(s.x-s.dir*288,s.z+s.dir*(i-3)*96)
+                    local p=point(s.x-s.dir*offset,s.z+s.dir*(i-3)*96)
                     p[4]=0
                     local id=UnitDefNames[s.r.solar].id
                     if Spring.TestBuildOrder(id,unpack(p))>0 then command(u,-id,p,{"shift"}) end
                 end
             end
+            if config.calibrated and c.worker==3 then
+                s.builders[u]={ready=Spring.GetGameFrame()+4*fps,opening=true}
+            elseif s.factory then
+                command(u,CMD.GUARD,{s.factory},{"shift"})
+            end
         end
-        if c.worker>2 and s.factory then command(u,CMD.GUARD,{s.factory},{"shift"}) end
     elseif role=="scout" or role=="raider" then
         s.army[u]={lane=c[role]%2==0 and -1 or 1}
     end
@@ -147,10 +197,15 @@ function gadget:UnitDestroyed(u,d,t)
     local s=teams[t]
     if not s then return end
     if s.army[u] then log("casualty team=%d unit=%s f=%d metal=%d",t,UnitDefs[d].name,Spring.GetGameFrame(),UnitDefs[d].metalCost) end
+    if s.builders[u] and s.builders[u].site then s.builders[u].site.owner=nil end
     s.builders[u]=nil
     s.army[u]=nil
     if u==s.factory then s.factory=nil end
     local n=UnitDefs[d].name
+    s.live[u]=nil
+    local completed=s.completed[u]
+    s.completed[u]=nil
+    if config.calibrated and not completed then return end
     if n==s.r.mex then s.mexLost=s.mexLost+1 end
     if n==s.r.worker then s.workerLost=s.workerLost+1 end
     if n==s.r.mex or n==s.r.worker then log("loss team=%d unit=%s f=%d",t,n,Spring.GetGameFrame()) end
@@ -161,6 +216,7 @@ function gadget:UnitDamaged(u,d,t,amount,emp,w,p,a,ad,at)
     local n=UnitDefs[d].name
     if (n==teams[t].r.mex or n==teams[t].r.worker) and not s.econ then
         s.econ=true
+        local _,_,_,wind=Spring.GetWind()
         log("economy-hit team=%d f=%d target=%s",at,Spring.GetGameFrame(),n)
     end
     if not s.hit then
@@ -169,6 +225,23 @@ function gadget:UnitDamaged(u,d,t,amount,emp,w,p,a,ad,at)
     end
 end
 local function move(s,u,a,time)
+    if config.calibrated and s.team==0 and not config.peace then
+        -- Screen the expansions, sending the lead bot up the central lane.
+        if not a.sent then
+            local step=s.dir
+            if not s.patrol then
+                s.patrol=true
+                command(u,CMD.FIGHT,point(2560,2560))
+                command(u,CMD.FIGHT,point(5120-s.x,5120-s.z+step*416),{"shift"})
+            else
+                local p=point(s.x+step*(a.lane==1 and 1100 or 240),s.z-step*(a.lane==1 and 240 or 1100))
+                command(u,CMD.FIGHT,p)
+                command(u,CMD.PATROL,point(s.x+step*320,s.z-step*320),{"shift"})
+            end
+            a.sent=true
+        end
+        return
+    end
     if s.team==0 or config.peace then
         if not a.sent then
             command(u,CMD.FIGHT,point(s.x+s.dir*(64+a.lane*128),s.z-s.dir*320))
@@ -229,18 +302,86 @@ local function finish()
         local s=teams[t]
         assert(s and (s.counts.mex or 0)>=2 and s.counts.factory and (s.counts.scout or (t==0 and s.counts.raider)),"incomplete opening "..t)
     end
+    if config.calibrated then
+        log("end frame=%d",Spring.GetGameFrame())
+        if config.away=="dust" then
+            assert(teams[1].counts.scout==(config.oneTechnical and 1 or 2),"Technical count")
+        end
+        if config.peace then
+            assert(Spring.GetGameFrame()>=360*fps,"early termination under peace")
+            for t=0,1 do
+                assert(teams[t].counts.worker and teams[t].counts.mex>=5,"expansion blocked")
+            end
+        end
+    end
     Spring.Echo("WR_FACTIONS PASS flea")
     Spring.SetGameRulesParam("wr_flea_done",1)
+end
+local function expand(s,f)
+    local mex=UnitDefNames[s.r.mex].id
+    local occupied={}
+    local live=0
+    for _,id in ipairs(Spring.GetTeamUnitsByDefs(s.team,mex)) do
+        local x,_,z=Spring.GetUnitPosition(id)
+        if s.live[id] then live=live+1 end
+        for _,m in ipairs(s.sites) do
+            if (m.p[1]-x)^2+(m.p[3]-z)^2<96^2 then occupied[m]=id end
+        end
+    end
+    if s.followup and s.factory and s.resumeBy and (live>=3 or f>=s.resumeBy) then
+        for _,role in ipairs(s.followup) do command(s.factory,-UnitDefNames[s.r[role]].id,{}) end
+        for i=1,8 do command(s.factory,-UnitDefNames[s.r.raider].id,{},{"shift"}) end
+        s.followup=nil
+    end
+    for u,b in pairs(s.builders) do
+        if f>=b.ready then
+            local cmd=Spring.GetUnitCurrentCommand(u)
+            if b.site and (s.live[occupied[b.site]] or not cmd or f-b.start>55*fps) then
+                local m=b.site
+                if not s.live[occupied[m]] then m.retry=f+15*fps end
+                m.owner,b.site=nil,nil
+            end
+            if not b.site and (not b.opening or not cmd) then
+                b.opening=false
+                local x,_,z=Spring.GetUnitPosition(u)
+                local best,score
+                for _,m in ipairs(s.sites) do
+                    local dist=(m.p[1]-x)^2+(m.p[3]-z)^2+0.3*m.d
+                    if not m.owner and not s.live[occupied[m]] and f>=(m.retry or 0) and (not score or dist<score) then
+                        best,score=m,dist
+                    end
+                end
+                if best then
+                    best.owner,b.site,b.start=u,best,f
+                    -- Resume a stranded extractor if its builder was lost.
+                    if occupied[best] then command(u,CMD.REPAIR,{occupied[best]})
+                    else command(u,-mex,best.p) end
+                    log("claim team=%d t=%d unit=%d dx=%d dz=%d",s.team,f/fps,u,best.dx,best.dz)
+                end
+            end
+        end
+    end
+    if f%(5*fps)==0 then
+        local metal,_,pull,inc=Spring.GetTeamResources(s.team,"metal")
+        local energy,_,demand,gen=Spring.GetTeamResources(s.team,"energy")
+        local _,_,_,wind=Spring.GetWind()
+        log("economy team=%d t=%d live=%d metal=%.1f income=%.2f pull=%.1f energy=%.1f gen=%.1f demand=%.1f wind=%.2f",
+            s.team,f/fps,live,metal,inc,pull,energy,gen,demand,wind)
+    end
 end
 local function tick(f)
     if f==fps then start(0,config.home); start(1,config.away) end
     for t=0,1 do
         local s=teams[t]
-        for u,b in pairs(s.builders) do
-            if f>=b.ready then
-                command(u,-UnitDefNames[s.r.mex].id,b.spot)
-                if s.factory then command(u,CMD.GUARD,{s.factory},{"shift"}) end
-                s.builders[u]=nil
+        if config.calibrated then
+            expand(s,f)
+        else
+            for u,b in pairs(s.builders) do
+                if f>=b.ready then
+                    command(u,-UnitDefNames[s.r.mex].id,b.spot)
+                    if s.factory then command(u,CMD.GUARD,{s.factory},{"shift"}) end
+                    s.builders[u]=nil
+                end
             end
         end
         for u,a in pairs(s.army) do move(s,u,a,f/fps) end
