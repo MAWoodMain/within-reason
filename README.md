@@ -90,6 +90,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
 | **🗺️ [Strategy library](docs/STRATEGY_LIBRARY.md)** | Compare public duel openings by map, follow expansion and combat over time, and explore common strategies. |
+| **📊 [Replay analysis](docs/STRATEGY_LIBRARY.md#autonomous-collection)** | Administrators can schedule public duel analysis, monitor map coverage and prioritise highly rated players during idle periods. |
 | **📊 [Match history](#match-history)** | Browse games you played or watched on this server and inspect scoreboards and charts by mode. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
 | **🏠 [Self-hosted lobbies](#custom-multiplayer-lobby)** | Let several groups prepare games at once and run matches in parallel when server slots are available. |

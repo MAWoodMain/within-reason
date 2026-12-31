@@ -22,7 +22,7 @@ Run `npm run test:scripts` for the Node tests above and `npm run verify:td -- --
 
 ## Public replay collection and analysis
 
-The [strategy library guide](../docs/STRATEGY_LIBRARY.md) covers the [isolated worker](public-replays/collect.py) and [machine interface](strategy-library.mjs). Run `npm run test:scripts` and `python3 -B scripts/public-replays/discover.test.py` for offline checks.
+For scheduled collection use the [dedicated worker setup](../deploy/replay-worker/README.md) and [administration dashboard](../docs/STRATEGY_LIBRARY.md#autonomous-collection). The [strategy library guide](../docs/STRATEGY_LIBRARY.md) covers the [isolated worker](public-replays/collect.py) and [machine interface](strategy-library.mjs). Run `npm run test:scripts` and `python3 -B scripts/public-replays/discover.test.py` for offline checks.
 
 ## Replay-derived Standard trials
 

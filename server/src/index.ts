@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { isMatchStatusActive } from '@within-reason/shared';
 
 import { DEFAULT_MAX_DECOMPRESSED_BYTES } from './analyzer/sdfzParser.js';
 import { createRequestAccess, isValidHostSecret, resolveAdminCredentials } from './app/access.js';
@@ -125,7 +126,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
     now, serverPool, strategyPath, maintenance: maintenance.locked,
     busy: () => roomManager.getAdminRoomSnapshots().some(room =>
-      room.connectedCount > 0 || !!matchController.getRuntimeInfo?.(room.roomId)),
+      room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) || !!matchController.getRuntimeInfo?.(room.roomId)),
   });
   const close = startServerLifecycle({
     strategies,
