@@ -27,6 +27,8 @@ docker compose -f docker-compose.yml -f docker-compose.games.yml up -d
 
 Check **Admin → Infrastructure**. Expect one compatible worker per port. Lower **Concurrent games** to change admission immediately. This leaves the underlying containers running. Unavailable workers and workers on other builds do not accept new games. The lobby never falls back to running games locally in this mode.
 
+On a [scaling deployment](WORKER_SCALING.md) the controller also starts and stops idle workers. The replicated overlay alone has no controller.
+
 ## Replace only the lobby
 
 First test on a staging host with a human client and a bot. Start a match, note its UDP port and confirm the client is playing. Recreate only the lobby with the same pinned image.

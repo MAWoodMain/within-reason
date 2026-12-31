@@ -86,3 +86,87 @@ test('never replaces a stale or occupied slot', async () => {
   await tick(3);
   assert.deepEqual(changes,[]);
 });
+
+import { scaler } from '../deploy/releases/scaling.mjs';
+
+function scalingFixture() {
+  let time = 0;
+  const slots = [1,2,3].map(() => ({ online: true, compatible: true, lastFinished: 0 }));
+  const pool = { slots, maximum: 3, waiting: 0, revision: 1,
+    policy: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 } };
+  const changes = [];
+  const host = {
+    count: 3, inventory: () => slots.map(s => ({ state: s.state ?? 'running', started: 0 })),
+    call(op, { slot, fenced }) {
+      assert.equal(op,'fence');
+      const worker = slots[slot - 1];
+      if (worker.busy || this.race) throw Error('Lease changed');
+      worker.fenced = fenced;
+      return { ok: true };
+    },
+    change(slot, action) {
+      const worker = slots[slot - 1];
+      assert.ok(worker.fenced && !worker.busy);
+      worker.online = action !== 'Stop';
+      worker.state = worker.online ? 'running' : 'exited';
+      changes.push([slot, action]);
+    },
+  };
+  const engine = scaler(host, () => time);
+  const tick = (elapsed = 0, warming = false) => {
+    time += elapsed;
+    return engine.reconcile(pool, warming);
+  };
+  tick();
+  return { host, pool, slots, changes, tick };
+}
+
+test('retires excess slots after fifteen minutes and wakes a spare on demand', () => {
+  const { tick, changes, slots } = scalingFixture();
+  tick(899999);
+  assert.deepEqual(changes, []);
+  tick(1);
+  tick();
+  assert.deepEqual(changes, [[3,'Stop'],[2,'Stop']]);
+  slots[0].busy = true;
+  tick();
+  assert.deepEqual(changes.at(-1), [2,'Start']);
+  tick();
+  assert.equal(slots[1].fenced, false);
+  assert.equal(tick(0, true), false);
+  assert.deepEqual(changes.at(-1), [3,'Start']);
+  tick(0, true);
+  assert.equal(tick(0, true), true);
+});
+
+test('rejects a racing lease and restarts only stale idle containers', () => {
+  const { tick, changes, slots, host } = scalingFixture();
+  host.race = true;
+  assert.throws(() => tick(900000));
+  assert.deepEqual(changes, []);
+  host.race = false;
+  slots[0].busy = true;
+  slots[0].online = slots[1].online = false;
+  tick();
+  tick(45000);
+  assert.deepEqual(changes, [[2,'Restart']]);
+});
+
+test('respects recent completions, fixed count, lowered limits and connected waiting rooms', () => {
+  const { tick, changes, slots, pool } = scalingFixture();
+  slots[2].lastFinished = 899999;
+  tick(900000);
+  assert.deepEqual(changes, [[2,'Stop']]);
+  pool.waiting = 3;
+  tick();
+  assert.deepEqual(changes.at(-1), [2,'Start']);
+  tick();
+  pool.waiting = 0;
+  pool.policy.automatic = false;
+  tick(900000);
+  assert.equal(changes.length,2);
+  slots[0].busy = slots[2].busy = true;
+  pool.maximum = 1;
+  tick();
+  assert.deepEqual(changes.at(-1), [2,'Stop']);
+});

@@ -1,0 +1,74 @@
+// Slots are positional. Only the host adapter maps these numbers to services.
+// Use local clocks for cooldowns. A new controller observes a full idle window.
+export function scaler(host, now = Date.now) {
+  const timers = Array.from({ length: host.count }, () => ({}));
+  let report;
+  function reconcile(pool, warming) {
+    if (!pool?.policy) { report = undefined; return true; }
+    const { maximum, policy, slots, revision } = pool;
+    if (!Array.isArray(slots) || slots.length !== host.count ||
+        !Number.isInteger(maximum) || maximum < 1 || maximum > host.count) throw Error('Invalid pool');
+    const time = now();
+    const busy = slots.filter(s => s.busy).length;
+    const demand = busy + Math.max(policy.spare, pool.waiting);
+    const target = warming ? host.count : Math.max(busy,
+      policy.automatic ? Math.min(maximum, Math.max(policy.minimum, demand)) : maximum);
+    const containers = host.inventory();
+    const observed = containers.map((container, i) => {
+      const slot = slots[i];
+      const timer = timers[i];
+      const running = container.state === 'running';
+      if (!running || slot.busy || !slot.online || slot.fenced || timer.started !== container.started ||
+          timer.finished !== slot.lastFinished) timer.idle = time;
+      timer.started = container.started;
+      timer.finished = slot.lastFinished;
+      if (slot.online || slot.busy || !running) delete timer.stale;
+      else timer.stale ??= time;
+      return { ...slot, running, timer, slot: i + 1, state: container.state };
+    });
+    report = { slots: containers, target, message: warming ? 'Preparing all slots for release' : 'Monitoring demand' };
+    const healthy = observed.filter(s => s.busy || (s.running && s.online && !s.fenced && (warming || s.compatible)));
+    const idle = observed.filter(s => !s.busy);
+    function fence(s, fenced) {
+      return host.call('fence', { slot: s.slot, revision, fenced, lastFinished: s.lastFinished }).ok;
+    }
+    function act(s, action) {
+      report.message = action + ' · slot ' + s.slot;
+      if (!fence(s, true)) return false;
+      s.timer.retry = time + 120000;
+      host.change(s.slot, action);
+      return false;
+    }
+    // Always finish interrupted fences. Unraid may restart a dormant
+    // container on boot. A fresh heartbeat is required before readmission.
+    const returning = idle.find(s => s.fenced && s.running && s.online);
+    if (returning) {
+      fence(returning, false);
+      return false;
+    }
+    const due = s => !(s.timer.retry > time);
+    if (healthy.length < target) {
+      const cold = idle.find(s => ['exited','created','missing'].includes(s.state) && due(s));
+      if (cold) return act(cold, 'Start');
+    }
+    const stale = idle.find(s => s.running && time - s.timer.stale >= 45000 && due(s));
+    if (stale) return act(stale, 'Restart');
+    if (healthy.length < target) {
+      report.message = 'Waiting for worker heartbeat';
+      return false;
+    }
+    if (!warming && healthy.length > target) {
+      const excess = idle.reverse().find(s => s.running && s.online && !s.fenced && s.compatible &&
+        time - s.timer.idle >= policy.idleMinutes * 60000);
+      if (excess) {
+        // A successful stop is intentional, so new demand may wake it immediately.
+        const result = act(excess, 'Stop');
+        delete excess.timer.retry;
+        return result;
+      }
+      report.message = 'Waiting for idle timeout';
+    }
+    return true;
+  }
+  return { reconcile, report: () => report };
+}

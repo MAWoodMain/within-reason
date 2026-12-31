@@ -53,7 +53,8 @@ export class GameController implements MatchController {
   attach(lobby: Lobby) {
     this.lobby = lobby;
     lobby.serverPool.useWorkers(() => new Set(this.db.prepare(
-      'SELECT port FROM workers WHERE seen>? AND build=?').all(Date.now() - 15000, buildId).map(row => Number(row.port))));
+      `SELECT port FROM workers WHERE seen>? AND build=?
+        AND port NOT IN (SELECT port FROM slot_control WHERE fenced=1)`).all(Date.now() - 15000, buildId).map(row => Number(row.port))));
     // Reconcile before HTTP / WebSocket admission. A lower live limit never
     // invalidates a port leased by the previous process.
     for (const row of this.db.prepare('SELECT * FROM games').all()) {
@@ -112,6 +113,40 @@ export class GameController implements MatchController {
     const job = this.active.get(id);
     if (!job || this.closing) return;
     this.save(id, job);
+  }
+
+  // Called synchronously on the sole admission writer. Check both the
+  // in-memory reservation (including pre-launch) and the durable game row.
+  fence(slot: number, fenced: boolean, observedFinish: number) {
+    const { basePort, maxPort } = this.lobby.serverPool.getCapacity();
+    const port = basePort + slot - 1;
+    if (!Number.isSafeInteger(slot) || slot < 1 || port > maxPort || typeof fenced !== 'boolean' ||
+        this.lobby.serverPool.listReservations().some(r => r.port === port) ||
+        this.db.prepare('SELECT 1 FROM games WHERE port=?').get(port)) return false;
+    const row = this.db.prepare('SELECT lastFinished FROM slot_control WHERE port=?').get(port);
+    if (fenced && observedFinish !== Number(row?.lastFinished ?? 0)) return false;
+    this.db.prepare(`INSERT INTO slot_control(port,fenced) VALUES(?,?)
+      ON CONFLICT(port) DO UPDATE SET fenced=excluded.fenced`).run(port, Number(fenced));
+    return true;
+  }
+
+  poolSnapshot() {
+    const { serverPool, roomManager } = this.lobby;
+    const { basePort, maxPort } = serverPool.getCapacity();
+    const reservations = new Set(serverPool.listReservations().map(r => r.port));
+    const occupied = new Set(this.db.prepare('SELECT port FROM games').all().map(r => Number(r.port)));
+    const control = new Map(this.db.prepare('SELECT * FROM slot_control').all().map(r => [Number(r.port), r]));
+    const workers = new Map(this.workers().map(w => [w.port, w]));
+    return {
+      waiting: roomManager.getAdminRoomSnapshots().filter(r => r.connectedCount && !isMatchStatusActive(r.matchStatus)).length,
+      slots: Array.from({ length: maxPort - basePort + 1 }, (_, i) => {
+        const port = basePort + i;
+        const worker = workers.get(port);
+        return { busy: reservations.has(port) || occupied.has(port), online: !!worker?.online,
+          compatible: !!worker?.compatible, fenced: !!control.get(port)?.fenced,
+          lastFinished: Number(control.get(port)?.lastFinished ?? 0) };
+      }),
+    };
   }
 
   workers() {

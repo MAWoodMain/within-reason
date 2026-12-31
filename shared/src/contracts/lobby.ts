@@ -267,7 +267,21 @@ export interface AdminLiveRoomsResponse {
   rooms: AdminLiveRoomSummary[];
 }
 
+export interface ScalingPolicy {
+  automatic: boolean;
+  minimum: number;
+  spare: number;
+  idleMinutes: number;
+}
+
+export interface PoolReport {
+  target: number;
+  message: string;
+  slots: Array<{ slot: number; state: string; started: number; cpu?: string; memory?: string; build: string }>;
+}
+
 export interface RuntimeSettings {
+  scaling?: ScalingPolicy;
   maxGameServers: number;
   lobbyIdleTimeoutMinutes: number;
   hostDisconnectGraceSeconds: number;
@@ -281,6 +295,7 @@ export interface InfrastructureChange {
 
 export type ReleaseAction = 'enable' | 'pause' | 'check' | 'deploy' | 'rollback';
 export interface ReleaseStatus {
+  pool?: PoolReport;
   revision: number;
   automatic: boolean;
   current: string;

@@ -12,6 +12,7 @@ async function request(path, method = 'GET', body) {
   return response.json();
 }
 async function probe() {
+  if (operation === 'fence') return request('admin/workers/fence', 'PUT', report);
   if (operation === 'report') return request('admin/releases/status', 'PUT', report);
   if (operation === 'lock') return request('admin/maintenance', 'POST', { rolling: true, idleSeconds: 300 });
   if (operation === 'unlock') return request('admin/maintenance', 'DELETE');

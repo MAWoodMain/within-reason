@@ -132,7 +132,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const infrastructure = new Infrastructure(
     options.infrastructureDbPath ?? (process.env.VITEST ? ':memory:' :
       path.join(path.dirname(matchArchiveService.archiveDir), 'infrastructure.sqlite')),
-    { maxGameServers, lobbyIdleTimeoutMinutes, hostDisconnectGraceSeconds },
+    { maxGameServers, lobbyIdleTimeoutMinutes, hostDisconnectGraceSeconds,
+      ...(matchController instanceof GameController && {
+        scaling: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 },
+      }) },
     settings => {
       serverPool.setAdmissionLimit(settings.maxGameServers);
       roomManager.setLobbyTimeouts(settings.lobbyIdleTimeoutMinutes * 60_000, settings.hostDisconnectGraceSeconds * 1000);
@@ -290,6 +293,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     mapMetadata,
   });
   registerAdminRoutes(app, {
+    workerPool: matchController instanceof GameController ? matchController : undefined,
     workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
     infrastructure,
     replayAnalysis,

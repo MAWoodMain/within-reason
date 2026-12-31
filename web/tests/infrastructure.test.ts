@@ -76,3 +76,38 @@ it('confirms rollback and submits only the displayed revision and action', async
     expect(writes).toEqual([{ action: 'rollback', revision: 17 }]);
   } finally { panel.destroy(); }
 });
+
+it('shows sleeping workers and submits the scaling policy separately from lobby timeouts', async () => {
+  createFakeDom();
+  const defaults = { maxGameServers: 3, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+    scaling: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 } };
+  const writes: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_, init) => {
+    if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+    return Response.json({
+      defaults, settings: defaults, overrides: {}, revision: 4, history: [],
+      capacity: { inUse: 0, available: 1, basePort: 8452, maxPort: 8454 },
+      workers: [{ port: 8452, online: true, compatible: true, build: 'abc', phase: 'idle' }],
+      system: { loadAvg1m: 1, cpuCount: 4, totalMemBytes: 100, freeMemBytes: 20, processRssBytes: 40 },
+      releases: { revision: 17, current: 'abc', heartbeat: Date.now(), history: [], message: 'Ready',
+        pool: { target: 1, message: 'Monitoring demand', slots: [
+          { slot: 1, state: 'running', cpu: '2%', memory: '75MiB', started: Date.now() },
+          { slot: 2, state: 'exited', build: 'abc' },
+        ] } },
+    });
+  }));
+  const panel = new InfrastructurePanel(vi.fn());
+  try {
+    await flushMicrotasks();
+    const root = panel.root as unknown as FakeNode;
+    expect(collectText(root)).toContain('Stopped');
+    expect(collectText(root)).toContain('CPU 2% · RAM 75MiB');
+    const form = findNodes(root, node => node.tagName === 'FORM')[0]!;
+    const inputs = findNodes(form, node => node.tagName === 'INPUT');
+    inputs.at(-1)!.value = '7';
+    form.dispatch('input');
+    form.dispatch('submit', { preventDefault() {} });
+    await flushMicrotasks();
+    expect(writes[0]).toEqual({ revision: 4, settings: { ...defaults, scaling: { ...defaults.scaling, idleMinutes: 7 } } });
+  } finally { panel.destroy(); }
+});

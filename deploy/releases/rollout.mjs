@@ -1,3 +1,5 @@
+import { scaler } from './scaling.mjs';
+
 // Persist intent before touching Docker. Reconcile from observed builds on
 // restart. Never replay a worker replacement from the journal alone.
 export function initial(current) {
@@ -5,6 +7,7 @@ export function initial(current) {
 }
 
 export function controller(s, host, save) {
+  const pool = scaler(host);
   function commit(message, audit = true) {
     if (message === s.message && !audit) return;
     s.message = message;
@@ -14,7 +17,7 @@ export function controller(s, host, save) {
   }
   function status() {
     return {
-      revision: s.revision, automatic: s.automatic, current: s.current.sha,
+      pool: pool.report(), revision: s.revision, automatic: s.automatic, current: s.current.sha,
       candidate: s.candidate?.sha, previous: s.job?.rollback ? undefined :
         (s.job?.swapped ? s.job.from.sha : s.previous?.sha),
       target: s.job?.to.sha, history: s.history, message: s.message, checked: s.checked,
@@ -125,7 +128,13 @@ export function controller(s, host, save) {
   async function tick() {
     if (!s.job?.swapping) {
       const request = host.call('report', status());
+      const started = Date.now();
       await command(request.revision === s.revision ? request.action : undefined);
+      // Never act on a snapshot taken before a potentially slow image pull.
+      if (Date.now() - started > 5000) return;
+      if (!s.job?.swapped && !s.job?.restore && !s.job?.halted) {
+        if (!pool.reconcile(request.pool, !!s.job)) return;
+      }
     }
     const job = s.job;
     if (!job) return;

@@ -35,6 +35,11 @@ export class Infrastructure {
     }
     this.settings = { ...defaults, ...this.overrides };
     this.settings.maxGameServers = Math.min(defaults.maxGameServers, this.settings.maxGameServers);
+    if (this.defaults.scaling && this.settings.scaling) {
+      const maximum = this.settings.maxGameServers;
+      this.settings.scaling = { ...this.settings.scaling, minimum: Math.min(this.settings.scaling.minimum, maximum),
+        spare: Math.min(this.settings.scaling.spare, maximum) };
+    } else delete this.settings.scaling;
     this.apply(this.settings);
   }
 
@@ -77,7 +82,17 @@ export class Infrastructure {
     const requested = body.settings;
     const overrides: Partial<RuntimeSettings> = {};
     if (requested !== null) {
-      if (typeof requested !== 'object' || Object.keys(requested).length !== keys.length) return 400;
+      if (typeof requested !== 'object' || Object.keys(requested).length !== keys.length + Number(!!this.defaults.scaling)) return 400;
+      if (this.defaults.scaling) {
+        const { scaling, maxGameServers } = requested as RuntimeSettings;
+        if (!scaling || typeof scaling !== 'object' || Object.keys(scaling).length !== 4 ||
+            typeof scaling.automatic !== 'boolean' ||
+            !Number.isSafeInteger(scaling.minimum) || scaling.minimum < 1 || scaling.minimum > maxGameServers ||
+            !Number.isSafeInteger(scaling.spare) || scaling.spare < 0 || scaling.spare > maxGameServers ||
+            !Number.isSafeInteger(scaling.idleMinutes) || scaling.idleMinutes < 1 || scaling.idleMinutes > 1440) return 400;
+        const { automatic, minimum, spare, idleMinutes } = scaling;
+        overrides.scaling = { automatic, minimum, spare, idleMinutes };
+      }
       for (const key of keys) {
         const value = (requested as Record<string, unknown>)[key];
         const max = key === 'maxGameServers' ? this.defaults.maxGameServers :

@@ -53,3 +53,20 @@ it('only accepts one fixed release action against a fresh controller revision', 
     expect(policy.requestRelease({ revision: 8, action: 'rollback' })).toBe(409);
   } finally { policy.close(); }
 });
+
+it('validates the worker policy against admission and preserves the previous revision on errors', () => {
+  const defaults = { maxGameServers: 3, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+    scaling: { minimum: 1, spare: 1, idleMinutes: 15, automatic: true } };
+  const infra = new Infrastructure(':memory:', defaults, vi.fn(), Date.now);
+  try {
+    const update = (patch: object) => infra.update({ revision: 0, settings: { ...defaults, maxGameServers: 2,
+      scaling: { ...defaults.scaling, ...patch } } }, 'test');
+    for (const patch of [{ minimum: 0 }, { minimum: 3 }, { spare: 3 }, { spare: -1 }, { idleMinutes: 0 },
+      { automatic: 'true' }, { unknown: 1 }, { idleMinutes: 1.5 }]) expect(update(patch)).toBe(400);
+    expect(update({ spare: 0, automatic: false })).toBe(200);
+    expect(infra.snapshot().settings.scaling).toMatchObject({ spare: 0, automatic: false });
+    expect(update({})).toBe(409);
+    expect(infra.update({ revision: 1, settings: null }, 'test')).toBe(200);
+    expect(infra.snapshot().settings).toEqual(defaults);
+  } finally { infra.close(); }
+});

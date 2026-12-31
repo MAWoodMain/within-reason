@@ -88,6 +88,16 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
   try {
     await vi.waitFor(() => expect(db.prepare('SELECT port FROM workers').get()?.port).toBe(port), { timeout: 4000 });
     const first = await launch(true);
+    const fence = (fenced: boolean, revision = 0) => fetch('http://127.0.0.1:' + first.port + '/api/admin/workers/fence', {
+      method: 'PUT', headers: { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, slot: 1, fenced, lastFinished: 0 }),
+    });
+    const available = async () => (await (await fetch('http://127.0.0.1:' + first.port + '/api/capacity')).json() as { available: number }).available;
+    expect((await fence(true, 99)).status).toBe(409);
+    expect((await fence(true)).status).toBe(200);
+    expect(await available()).toBe(0);
+    expect((await fence(false)).status).toBe(200);
+    expect(await available()).toBe(1);
     const guard = () => fetch('http://127.0.0.1:' + first.port + '/api/admin/maintenance', {
       method: 'POST', headers: { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' },
       body: JSON.stringify({ rolling: true, idleSeconds: 300 }),
@@ -101,6 +111,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
       if (failure) throw new Error(failure.detail);
       expect(original.messages.some(m => m.includes('"LIVE"'))).toBe(true);
     }, { timeout: 5000 });
+    expect((await fence(true)).status).toBe(409);
     const pid = await ping();
     await vi.waitFor(() => expect(fs.existsSync(aiPid)).toBe(true));
     const aiProcessId = Number(fs.readFileSync(aiPid, 'utf8'));

@@ -76,6 +76,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 export interface AdminRoutesDeps {
   replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
+  workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence'>;
   workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
   infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;
   maintenance: import('express').RequestHandler;
@@ -951,10 +952,20 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     if (!req.is('application/json')) return res.sendStatus(415);
     return res.sendStatus(deps.infrastructure.requestRelease(req.body));
   });
+  adminRouter.put('/workers/fence', (req, res) => {
+    if (!deps.workerPool || !extractBearerHeader(req).present) return res.sendStatus(403);
+    const { revision, slot, fenced, lastFinished } = req.body ?? {};
+    if (revision !== deps.infrastructure.snapshot().revision ||
+        !deps.workerPool.fence(slot, fenced, lastFinished)) return res.sendStatus(409);
+    return res.json({ ok: true });
+  });
   adminRouter.put('/releases/status', (req, res) => {
     if (!deps.workers || !extractBearerHeader(req).present) return res.sendStatus(403);
     const request = deps.infrastructure.reportRelease(req.body);
-    return request ? res.json(request) : res.sendStatus(400);
+    if (!request) return res.sendStatus(400);
+    const { revision, settings } = deps.infrastructure.snapshot();
+    return res.json({ ...request, pool: { ...deps.workerPool?.poolSnapshot(), revision,
+      maximum: settings.maxGameServers, policy: settings.scaling } });
   });
   adminRouter.get('/infrastructure', (_req, res) => {
     res.json(infrastructureStatus());

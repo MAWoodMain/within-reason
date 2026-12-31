@@ -37,6 +37,12 @@ export function openGames(directory: string) {
       attempt TEXT PRIMARY KEY, room TEXT UNIQUE NOT NULL, port INTEGER UNIQUE NOT NULL,
       started INTEGER NOT NULL, phase TEXT NOT NULL, build TEXT NOT NULL,
       progress BLOB NOT NULL, revision INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS slot_control(
+      port INTEGER PRIMARY KEY, fenced INTEGER NOT NULL DEFAULT 0, lastFinished INTEGER NOT NULL DEFAULT 0);
+    CREATE TRIGGER IF NOT EXISTS slot_idle AFTER DELETE ON games BEGIN
+      INSERT INTO slot_control(port,lastFinished) VALUES(OLD.port,unixepoch('subsec')*1000)
+        ON CONFLICT(port) DO UPDATE SET lastFinished=excluded.lastFinished;
+    END;
     CREATE TABLE IF NOT EXISTS snapshots(
       attempt TEXT PRIMARY KEY REFERENCES games ON DELETE CASCADE,
       checkpoint BLOB NOT NULL);

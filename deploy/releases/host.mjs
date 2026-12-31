@@ -52,12 +52,60 @@ export function host() {
   for (let i = 1; i <= count; i++) {
     if (Number(stack.services['slot' + i].environment.WR_GAME_SLOT) !== i) throw Error('Invalid slot');
   }
+  const names = Array.from({ length: count }, (_, i) => stack.services['slot' + (i + 1)].container_name);
+  if (names.some(name => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/.test(name)) || new Set(names).size !== count) {
+    throw Error('Explicit worker names required');
+  }
+  let sampled = 0;
+  let stats = new Map();
+  function inventory() {
+    // Request only lifecycle and revision fields, never the environment.
+    const format = '{{json .Name}} {{.State.Status}} {{.State.StartedAt}} {{index .Config.Labels "org.opencontainers.image.revision"}}';
+    const existing = new Set(docker(['ps','-a','--format','{{.Names}}']).split('\n'));
+    const present = names.filter(name => existing.has(name));
+    const rows = new Map();
+    if (present.length) {
+      for (const line of docker(['inspect','--type','container','--format',format,...present]).split('\n')) {
+        const [name, state, started, build] = line.split(' ');
+        rows.set(JSON.parse(name).slice(1), { state, started: Date.parse(started), build });
+      }
+    }
+    if (Date.now() - sampled > 30000) {
+      const running = names.filter(name => rows.get(name)?.state === 'running');
+      sampled = Date.now();
+      stats = new Map();
+      if (running.length) {
+        try {
+          const output = docker(['stats','--no-stream','--format','{{json .}}',...running]);
+          for (const line of output.split('\n')) {
+            const row = JSON.parse(line);
+            stats.set(row.Name, { cpu: row.CPUPerc, memory: row.MemUsage.split(' / ')[0] });
+          }
+        } catch { /* Resource samples must never block admission recovery. */ }
+      }
+    }
+    return names.map((name, index) => {
+      const row = rows.get(name) ?? { state: 'missing', started: 0, build: '' };
+      return { slot: index + 1, ...row, ...(row.state === 'running' && stats.get(name)) };
+    });
+  }
+  function change(slot, action) {
+    const name = names[slot - 1];
+    if (!name) throw Error('Invalid slot');
+    if (action === 'Start') {
+      docker(['compose','-p',stack.name,'-f',stackFile,'up','-d','--no-deps','--pull','never',
+        '--no-recreate','slot' + slot], undefined, 90000);
+    } else if (action === 'Stop' || action === 'Restart') {
+      docker([action.toLowerCase(),'--time','30',name], undefined, 60000);
+    } else throw Error('Invalid lifecycle action');
+    sampled = 0;
+  }
   function call(operation, report) {
     return JSON.parse(docker(['exec','-i',lobby,'node','--input-type=module','-e',probe],
       JSON.stringify({ operation, report })));
   }
   return {
-    count, call, discover,
+    count, call, discover, inventory, change,
     initial: () => identify(stack.services.lobby.image),
     ensure(release) {
       try { if (identify(release.digest).sha === release.sha) return; } catch {}

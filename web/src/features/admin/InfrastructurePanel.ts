@@ -14,9 +14,21 @@ const fields = [
   ['hostDisconnectGraceSeconds', 'Host reconnect (sec)'],
 ] as const;
 
+const scalingFields = [
+  ['minimum', 'Minimum workers'], ['spare', 'Spare workers'], ['idleMinutes', 'Idle shutdown (min)'],
+] as const;
+
 function historyItem(item: InfrastructureStatus['history'][number]) {
   const changes = fields.filter(([key]) => item.before[key] !== item.after[key])
     .map(([key, name]) => name + ' ' + item.before[key] + ' → ' + item.after[key]);
+  const before = item.before.scaling;
+  const after = item.after.scaling;
+  if (after) {
+    if (before?.automatic !== after.automatic) changes.push('Automatic scaling ' + (after.automatic ? 'on' : 'off'));
+    for (const [key, name] of scalingFields) {
+      if (before?.[key] !== after[key]) changes.push(name + ' ' + (before?.[key] ?? '—') + ' → ' + after[key]);
+    }
+  }
   return el('div', { className: 'ra-event' },
     el('strong', { text: (item.reset ? 'Restored host defaults · ' : '') + (changes.join(' · ') || 'Updated overrides') }),
     hint(new Date(item.at).toLocaleString() + ' · ' + item.actor + ' · Revision ' + item.revision));
@@ -34,10 +46,19 @@ export class InfrastructurePanel {
   private readonly save = el('button', { className: 'btn btn-primary', text: 'Apply changes', attrs: { type: 'submit' } });
   private readonly inputs = fields.map(() => el('input', { className: 'input',
     attrs: { type: 'number', required: '', min: '1', step: '1' } }));
+  private readonly automatic = el('input', { attrs: { type: 'checkbox' } });
+  private readonly limits = scalingFields.map(([key]) => el('input', { className: 'input',
+    attrs: { type: 'number', min: key === 'spare' ? '0' : '1', step: '1' } }));
+  private readonly scaling = el('div', { className: 'ra-stack' },
+    el('label', {}, this.automatic, ' Automatic worker scaling'),
+    el('div', { className: 'admin-live-stats-grid' },
+      ...scalingFields.map(([, name], i) => el('label', {}, name, this.limits[i]))),
+    hint('Concurrent games sets the maximum worker count. Turning scaling off keeps that many workers running. ' +
+      'Only idle workers shut down. A release temporarily wakes every slot.'));
   private readonly form = el('form', { className: 'ra-stack' },
     el('div', { className: 'admin-live-stats-grid' },
       ...fields.map(([, name], i) => el('label', {}, name, this.inputs[i]))),
-    this.host,
+    this.scaling, this.host,
     hint('Capacity applies immediately to new starts. Running games keep their ports. Existing countdowns keep their deadlines.'),
     el('div', { className: 'ra-actions' }, this.save, this.reset));
   private readonly releases = el('section', { className: 'panel ra-stack' });
@@ -78,6 +99,16 @@ export class InfrastructurePanel {
       if (!this.current || this.save.disabled) return;
       const values = { ...this.current.settings };
       fields.forEach(([key], i) => { values[key] = Number(this.inputs[i]!.value); });
+      if (values.scaling) {
+        values.scaling = { ...values.scaling, automatic: this.automatic.checked };
+        for (const [i, [key]] of scalingFields.entries()) {
+          values.scaling[key] = Number(this.limits[i]!.value);
+        }
+        if (values.scaling.minimum > values.maxGameServers || values.scaling.spare > values.maxGameServers) {
+          this.message.textContent = 'Minimum and spare workers cannot exceed concurrent games.';
+          return;
+        }
+      }
       void this.load({ revision: this.current.revision, settings: this.resetting ? null : values });
     });
     void this.load();
@@ -128,13 +159,22 @@ export class InfrastructurePanel {
   }
 
   private fill(settings: RuntimeSettings) {
+    this.scaling.hidden = !settings.scaling;
+    if (settings.scaling) {
+      this.automatic.checked = settings.scaling.automatic;
+      for (const [i, [key]] of scalingFields.entries()) {
+        this.limits[i]!.required = true;
+        this.limits[i]!.value = String(settings.scaling[key]);
+        this.limits[i]!.max = String(key === 'idleMinutes' ? 1440 : this.current!.defaults.maxGameServers);
+      }
+    }
     fields.forEach(([key], i) => { this.inputs[i]!.value = String(settings[key]); });
   }
 
   private async load(change?: InfrastructureChange, reload = false) {
     const seq = ++this.sequence;
     clearTimeout(this.timer);
-    const controls = [...this.inputs, this.reset, this.refresh, this.save];
+    const controls = [...this.inputs, ...this.limits, this.automatic, this.reset, this.refresh, this.save];
     if (change || reload) controls.forEach(control => { control.disabled = true; });
     const active = () => !this.controller.signal.aborted && seq === this.sequence;
     try {
@@ -151,7 +191,24 @@ export class InfrastructurePanel {
         'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + defaults.maxGameServers + ' · Refreshes every 10 seconds';
       this.renderReleases(data.releases);
       const workers = data.workers;
-      this.workers.replaceChildren(...(workers
+      const pool = data.releases?.pool;
+      if (pool && workers && !data.releases?.target) {
+        this.state.textContent += ' · Target ' + pool.target + ' · ' + pool.message;
+        this.workers.replaceChildren(...pool.slots.map(slot => {
+          const port = c.basePort + slot.slot - 1;
+          const worker = workers.find(w => w.port === port);
+          const stopped = slot.state === 'exited' && !worker?.online;
+          const state = worker?.online ? worker.phase : stopped ? 'Stopped' : 'Awaiting heartbeat';
+          const card = buildStatCard('UDP ' + port + ' · ' + (worker?.build || slot.build || '—').slice(0, 10),
+            state, stopped || worker?.compatible && worker.online ? '' : 'is-danger');
+          if (slot.state === 'running') {
+            const minutes = Math.max(0, Math.floor((Date.now() - slot.started) / 60000));
+            card.append(hint('CPU ' + (slot.cpu ?? '—') + ' · RAM ' + (slot.memory ?? '—') +
+              ' · Up ' + Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm'));
+          }
+          return card;
+        }));
+      } else this.workers.replaceChildren(...(workers
         ? workers.map(worker => buildStatCard(
           'UDP ' + worker.port + ' · ' + worker.build.slice(0, 10),
           (!worker.online ? 'Offline or draining · ' : !worker.compatible ? 'Different build · ' : '') + worker.phase,
