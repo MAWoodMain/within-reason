@@ -2116,6 +2116,7 @@ export class RoomManager {
 
   private clearHostGraceTimer(room: InternalRoom): void {
     if (room.hostGraceTimer !== null) {
+      room.hostGraceUntil = undefined;
       clearTimeout(room.hostGraceTimer);
       room.hostGraceTimer = null;
     }
@@ -2125,7 +2126,9 @@ export class RoomManager {
     if (room.hostGraceTimer !== null) {
       return;
     }
+    room.hostGraceUntil ??= this.now() + this.hostDisconnectGraceMs;
     const timer = setTimeout(() => {
+      room.hostGraceUntil = undefined;
       room.hostGraceTimer = null;
       if (!this.rooms.has(room.roomId)) {
         return;
@@ -2145,13 +2148,14 @@ export class RoomManager {
         room.awaitingHost = true;
       }
       this.onRoomStateChanged?.(room.roomId, this.toRoomState(room));
-    }, this.hostDisconnectGraceMs);
+    }, Math.max(0, room.hostGraceUntil - this.now()));
     unrefTimer(timer);
     room.hostGraceTimer = timer;
   }
 
   private clearIdleTimer(room: InternalRoom): void {
     if (room.idleTimer !== null) {
+      room.idleUntil = undefined;
       clearTimeout(room.idleTimer);
       room.idleTimer = null;
     }
@@ -2201,9 +2205,11 @@ export class RoomManager {
       return;
     }
 
-    room.idleSince = this.now();
+    room.idleSince ??= this.now();
+    room.idleUntil ??= room.idleSince + this.lobbyIdleTimeoutMs;
     const timer = setTimeout(() => {
       room.idleTimer = null;
+      room.idleUntil = undefined;
       if (!this.rooms.has(room.roomId)) {
         return;
       }
@@ -2216,7 +2222,7 @@ export class RoomManager {
       }
       this.deleteRoom(room.roomId);
       this.onRoomExpired?.(room.roomId, 'idle_timeout');
-    }, this.lobbyIdleTimeoutMs);
+    }, Math.max(0, room.idleUntil - this.now()));
     unrefTimer(timer);
     room.idleTimer = timer;
   }

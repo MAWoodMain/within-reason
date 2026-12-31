@@ -81,9 +81,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     mutatorService,
   } = createCatalogServices(options);
   const lobby = createLobby({ accounts, now, roomAccessMaxAgeMs, poolConfig, matchController, mutatorService });
-  if (matchController instanceof GameController) {
-    matchController.attach({ ...lobby, accounts, mutatorService, matchArchiveService });
-  }
   const {
     roomManager,
     serverPool,
@@ -142,6 +139,18 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     },
     now,
   );
+  if (matchController instanceof GameController) {
+    matchController.attach({ ...lobby, accounts, mutatorService, matchArchiveService });
+    app.use('/api', (req, res, next) => {
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        res.once('finish', () => {
+          try { matchController.flushWaiting(); }
+          catch { console.warn('[Games] Waiting room checkpoint failed'); }
+        });
+      }
+      next();
+    });
+  }
   const strategies = new StrategyStore(strategyPath);
   const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
     now, serverPool, strategyPath, maintenance: maintenance.locked,

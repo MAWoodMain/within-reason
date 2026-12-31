@@ -32,6 +32,7 @@ export function openGames(directory: string) {
     PRAGMA busy_timeout=5000;
     PRAGMA foreign_keys=ON;
     PRAGMA secure_delete=ON;
+    CREATE TABLE IF NOT EXISTS waiting(room TEXT PRIMARY KEY, checkpoint BLOB NOT NULL, media BLOB);
     CREATE TABLE IF NOT EXISTS workers(port INTEGER PRIMARY KEY, seen INTEGER NOT NULL, build TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS games(
       attempt TEXT PRIMARY KEY, room TEXT UNIQUE NOT NULL, port INTEGER UNIQUE NOT NULL,

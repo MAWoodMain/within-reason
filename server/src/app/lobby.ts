@@ -94,6 +94,7 @@ export function createLobby({
   };
 
   function releaseRoomResources(roomId: string, reason: string): void {
+    matchController.forgetRoom?.(roomId);
     previewCache.delete(roomId);
     latestAttemptByRoom.delete(roomId);
     mutatorService.pinRoomArchives(roomId, []);
@@ -212,9 +213,7 @@ export function createLobby({
             !(Date.parse(room.idleSince) <= since),
         ),
     () => {
-      const rooms = roomManager.getAdminRoomSnapshots();
-      return !matchController.detach || rooms.length !== serverPool.getCapacity().inUse ||
-        rooms.some(room => !isMatchStatusActive(room.matchStatus) || !matchController.getRuntimeInfo?.(room.roomId));
+      return closingRooms.size > 0 || !matchController.prepareHandoff?.();
     },
   );
 

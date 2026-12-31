@@ -164,6 +164,6 @@ export function buildStatCard(
     'div',
     { className: `admin-stat-card ${toneClass}`.trim() },
     el('div', { className: 'admin-stat-label', text: label }),
-    el('div', { className: 'admin-stat-value', text: value }),
+    el('div', { className: 'admin-stat-value' + (value === 'healthy' ? ' is-healthy' : ''), text: value }),
   );
 }

@@ -1,6 +1,6 @@
 # Independent game workers
 
-The [Compose overlay](../docker-compose.games.yml) runs one lobby and one worker container per provisioned UDP port on a single Linux host. A worker runs one match at a time, including its dedicated server, AI processes, autohost socket, reporting and replay capture. The lobby can restart while players remain connected to that UDP port. Waiting rooms without a match are still ephemeral.
+The [Compose overlay](../docker-compose.games.yml) runs one lobby and one worker container per provisioned UDP port on a single Linux host. A worker runs one match at a time, including its dedicated server, AI processes, autohost socket, reporting and replay capture. The lobby can restart while players remain connected to that UDP port. Waiting rooms checkpoint to the private game database. Reconnect with the original link and browser session before the host grace or idle deadline expires.
 
 The standard [single-container setup](UNRAID_DEPLOY.md) stays available. Switching modes requires an idle server. A local match cannot be handed to a worker halfway through.
 

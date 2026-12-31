@@ -28,3 +28,14 @@
   .admin-rail a { flex:auto; padding:.6rem; text-align:center; font-size:.8rem }
   .admin-portal .admin-top-header { padding:.85rem }
 }
+.admin-page [hidden] { display:none !important }
+.admin-page .admin-stat-value.is-healthy { color:var(--green) }
+@media(max-width:620px) {
+  .admin-page .admin-live-stats-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap:.55rem }
+  .admin-page .admin-stat-card { padding:.7rem; overflow-wrap:anywhere }
+  .admin-page .admin-stat-value { font-size:.95rem }
+  .admin-page .admin-live-stats-grid > :last-child:nth-child(odd) { grid-column:1/-1 }
+  .admin-portal .admin-version { font-size:.76rem }
+  .admin-rail { display:grid;grid-template-columns:1fr 1fr }
+  .admin-rail a { padding:.48rem; white-space:normal }
+}

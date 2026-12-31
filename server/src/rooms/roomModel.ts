@@ -135,6 +135,8 @@ export interface InternalRoom {
   matchTelemetry: MatchTelemetry;
   lastCompletedMatch?: LastCompletedMatchSummary | null;
   awaitingHost: boolean;
+  hostGraceUntil?: number;
+  idleUntil?: number;
   hostGraceTimer: ReturnType<typeof setTimeout> | null;
   afkTimer?: ReturnType<typeof setTimeout>;
   afkWarning?: boolean;

@@ -9,6 +9,7 @@ Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) an
 Keep feature details with their implementation guides. Update this index when a workflow, capability or link changes. See [adding modes](docs/GAME_MODE_AGENT_GUIDE.md), [TD experiments](docs/TD_BALANCE_PLAN.md), [Skyfair](docs/SKYFAIR_HANDOFF.md) and [campaign production](docs/ORDER_CAMPAIGN_PRODUCTION.md). Independent [player notes](AGENTS.md#updating-the-player-changelog-changelogmd) can ship alongside a branch without editing a shared heading.
 
 ## Current State
+- [Waiting room recovery](docs/INDEPENDENT_GAMES.md) checkpoints sessions and room state alongside independent games.
 
 - [Admin navigation](docs/ADMIN.md) uses browser history and direct links under /admin/.
 - [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings) control admission and future lobby timers. The default container owns its games. The optional [independent worker deployment](docs/INDEPENDENT_GAMES.md) restores active rooms after a lobby restart. [Rolling updates](docs/ROLLING_UPDATES.md) replace only idle workers. [Worker scaling](docs/WORKER_SCALING.md) shares the release controller and protects reservations during idle shutdown.

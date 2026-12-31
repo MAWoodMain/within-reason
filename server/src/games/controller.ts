@@ -39,6 +39,8 @@ export class GameController implements MatchController {
   private readonly lobbyLock;
   private lobby!: Lobby;
   private readonly active = new Map<string, Active>();
+  private readonly waiting = new Map<string, { bytes: Buffer; demo: Buffer | null }>();
+  private recoverWaiting = true;
   private timer?: NodeJS.Timeout;
   private pending?: Promise<void>;
   private closing = false;
@@ -74,6 +76,24 @@ export class GameController implements MatchController {
       lobby.mutatorService.restorePins(id, saved.room.customLobby?.mutators ?? []);
       this.track(launch, Number(row.started), Buffer.from(snapshot.checkpoint as Uint8Array));
     }
+    if (this.recoverWaiting) {
+      for (const { room } of this.db.prepare('SELECT room FROM waiting').all()) {
+        const id = String(room);
+        const row = this.db.prepare('SELECT checkpoint,media FROM waiting WHERE room=?').get(id)!;
+        const saved = unpack<ReturnType<typeof checkpoint>>(row.checkpoint);
+        if (saved.room.roomId !== id || this.active.has(id)) throw Error('Inconsistent waiting room');
+        if (saved.room.idleUntil && saved.room.idleUntil <= Date.now()) {
+          this.forgetRoom(id);
+          continue;
+        }
+        const media = row.media ? unpack<Pick<ReturnType<Lobby['roomManager']['checkpoint']>,
+          'demoBuffer' | 'parsedReplay'>>(row.media) : {};
+        if (saved.owners) lobby.accounts?.restoreOwners(id, saved.owners);
+        lobby.browserSessionStore.restore(saved.sessions);
+        lobby.roomManager.restoreActiveRoom({ ...saved.room, ...media });
+        this.saveWaiting(id);
+      }
+    }
     this.poll();
     this.timer = setInterval(() => this.poll(), 300).unref();
   }
@@ -97,6 +117,7 @@ export class GameController implements MatchController {
     const started = Date.now();
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      this.db.prepare('DELETE FROM waiting WHERE room=?').run(ctx.roomId);
       this.db.prepare(`INSERT INTO games(attempt,room,port,started,phase,progress,build)
         VALUES(?,?,?,?,'queued',?,?)`).run(ctx.attemptId, ctx.roomId, ctx.hostPort, started, serialize({}), buildId);
       this.db.prepare('INSERT INTO launches VALUES(?,?)').run(ctx.attemptId, launch);
@@ -106,13 +127,59 @@ export class GameController implements MatchController {
       this.db.exec('ROLLBACK');
       throw error;
     }
+    this.waiting.delete(ctx.roomId);
     this.track(ctx, started, saved);
   }
 
   checkpointRoom(id: string) {
     const job = this.active.get(id);
-    if (!job || this.closing) return;
-    this.save(id, job);
+    if (this.closing || !this.lobby || !this.lobby.roomManager.hasRoom(id)) return;
+    if (job) this.save(id, job);
+    else this.saveWaiting(id);
+  }
+
+  setPersistence(enabled: boolean) {
+    this.recoverWaiting = enabled;
+    if (!enabled) {
+      this.db.exec('DELETE FROM waiting');
+      this.waiting.clear();
+    } else if (this.lobby) this.flushWaiting();
+  }
+
+  forgetRoom(id: string) {
+    if (this.closing) return;
+    this.db.prepare('DELETE FROM waiting WHERE room=?').run(id);
+    this.waiting.delete(id);
+  }
+
+  private saveWaiting(id: string) {
+    if (!this.recoverWaiting || this.active.has(id) || this.lobby.closingRooms.has(id)) return;
+    const { demoBuffer, parsedReplay, activeMatchAttemptId, matchStatus } = this.lobby.roomManager.checkpoint(id);
+    if (activeMatchAttemptId || isMatchStatusActive(matchStatus)) return;
+    const bytes = serialize(checkpoint(this.lobby, id));
+    const previous = this.waiting.get(id);
+    if (!previous || demoBuffer !== previous.demo) {
+      this.db.prepare('INSERT OR REPLACE INTO waiting VALUES(?,?,?)')
+        .run(id, bytes, demoBuffer ? serialize({ demoBuffer, parsedReplay }) : null);
+    } else if (!bytes.equals(previous.bytes)) {
+      this.db.prepare('UPDATE waiting SET checkpoint=? WHERE room=?').run(bytes, id);
+    }
+    this.waiting.set(id, { bytes, demo: demoBuffer });
+  }
+
+  flushWaiting() {
+    if (this.closing || !this.recoverWaiting) return;
+    for (const id of this.lobby.roomManager.listRoomIds()) this.saveWaiting(id);
+    for (const id of this.waiting.keys()) if (!this.lobby.roomManager.hasRoom(id)) this.forgetRoom(id);
+  }
+
+  prepareHandoff() {
+    if (this.closing || this.active.size !== this.lobby.serverPool.getCapacity().inUse) return false;
+    this.flushWaiting();
+    return this.lobby.roomManager.listRoomIds().every(id => {
+      if (this.active.has(id)) return isMatchStatusActive(this.lobby.roomManager.getRoomState(id).matchStatus);
+      return this.waiting.has(id) && !this.lobby.roomManager.checkpoint(id).activeMatchAttemptId;
+    });
   }
 
   // Called synchronously on the sole admission writer. Check both the
@@ -219,6 +286,7 @@ export class GameController implements MatchController {
       this.db.prepare('DELETE FROM games WHERE attempt=?').run(job.attempt);
       this.active.delete(id);
       callbacks.onCleanupComplete(job.attempt);
+      if (this.lobby.roomManager.hasRoom(id)) this.saveWaiting(id);
     }
     job.revision = Number(row.revision);
   }
@@ -264,6 +332,7 @@ export class GameController implements MatchController {
 
   async detach() {
     if (this.closing) return;
+    this.flushWaiting();
     this.closing = true;
     clearInterval(this.timer);
     await this.pending;

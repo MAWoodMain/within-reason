@@ -102,7 +102,11 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
       method: 'POST', headers: { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' },
       body: JSON.stringify({ rolling: true, idleSeconds: 300 }),
     });
-    expect((await guard()).status).toBe(409);
+    expect((await guard()).status).toBe(200);
+    expect(db.prepare('SELECT room FROM waiting').get()?.room).toBe(first.roomId);
+    lobby!.kill('SIGKILL');
+    await once(lobby!, 'exit');
+    first.port = (await launch(false)).port;
     const original = await connect(first.port, first.roomId, first.hostToken);
     original.ws.send(JSON.stringify({ type: 'start_match' }));
     await vi.waitFor(() => {
@@ -112,6 +116,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
       expect(original.messages.some(m => m.includes('"LIVE"'))).toBe(true);
     }, { timeout: 5000 });
     expect((await fence(true)).status).toBe(409);
+    expect(db.prepare('SELECT room FROM waiting').get()).toBeUndefined();
     const pid = await ping();
     await vi.waitFor(() => expect(fs.existsSync(aiPid)).toBe(true));
     const aiProcessId = Number(fs.readFileSync(aiPid, 'utf8'));

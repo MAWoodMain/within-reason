@@ -7,7 +7,7 @@ The [replay service](../server/src/services/replay.ts) parses uploaded recording
 ## Failure boundaries
 
 - A frontend outage interrupts page loads and installers. Existing lobby connections and matches can continue.
-- A lobby outage interrupts API requests and WebSockets. The gateway and frontend remain available. Active workers retain their UDP sockets. Waiting rooms still live in memory.
+- A lobby outage interrupts API requests and WebSockets. The gateway and frontend remain available. Active workers retain their UDP sockets. Waiting rooms recover from private checkpoints on worker deployments.
 - A replay outage delays uploads, archive reads and completion processing. Never delete pending control records to release capacity.
 - The gateway remains a single ingress. A future standby lobby must acquire the existing admission lock before accepting traffic. Never direct traffic to two active writers.
 
