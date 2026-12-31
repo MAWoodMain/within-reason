@@ -438,7 +438,7 @@ export class MatchArchiveService {
   }
 
   // Workers own private staging directories until the engine and archive writer
-  // have both finished. Only the lobby mutates the public index and runs eviction.
+  // have both finished. Only the archive owner mutates the public index and runs eviction.
   publishWorkerArchive(attempt: string) {
     return this.runSerialized(async () => {
       if (!sanitizeMatchId(attempt)) throw new Error('Invalid worker attempt');
@@ -1306,6 +1306,10 @@ export class MatchArchiveService {
 
   waitForArchiveWrites() {
     return this.writeQueue;
+  }
+
+  maskSnapshot(): [string, 'pending' | 'blocked'][] {
+    return Array.from(this.pendingMasks, id => [id, this.maskStatus(id)!]);
   }
 
   maskStatus(matchId: string) {

@@ -9,6 +9,7 @@ For a system diagram, see [Architecture](../README.md#-architecture). Start with
 This is a single-writer design. [Runtime settings](../shared/src/contracts/lobby.ts) describe desired capacity separately from reservations. In [independent mode](INDEPENDENT_GAMES.md) the lobby owns admission, workers own execution, and a private SQLite database records the handoff. [Restart tests](../server/tests/independentGames.test.ts) cover abrupt lobby loss, graceful shutdown, client reconnect, AI lifetime, offline completion and slot reuse. The single-container path retains its original shutdown behavior.
 
 The [release controller](ROLLING_UPDATES.md) owns Docker changes. The [rollout state machine](../deploy/releases/rollout.mjs) consumes revisioned admin requests and checks reservations before replacing an incompatible idle slot. The lobby and workers have no Docker access. [Worker scaling](WORKER_SCALING.md) uses the same serialized controller loop with separate policy, host adapter and admission checks.
+The [service deployment](SERVICE_DEPLOYMENT.md) separates static traffic and the single archive writer from admission. Replay requests use a versioned private Unix socket.
 
 ## Public replay analysis
 

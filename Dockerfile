@@ -200,7 +200,7 @@ ENV NODE_ENV=production \
 ARG GIT_SHA=master
 ENV GIT_SHA=${GIT_SHA}
 
-LABEL wr.rollout="1"
+LABEL wr.rollout="1" wr.services="1"
 COPY deploy/releases /app/deploy/releases
 
 VOLUME ["/data"]

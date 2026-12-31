@@ -161,6 +161,11 @@ jobs:
         # satisfy every requirement before being distributed with the image.
         run: node desktop/scripts/check-helper.cjs ${{ needs.publish.result == 'success' && '--approved' || '--reuse' }}
 
+      - name: Fingerprint independent service inputs
+        if: steps.revision.outputs.build == 'true'
+        id: services
+        run: node deploy/services/fingerprints.mjs >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         if: steps.revision.outputs.build == 'true'
         uses: docker/setup-buildx-action@v3
@@ -192,7 +197,11 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            wr.core=${{ steps.services.outputs.core }}
+            wr.frontend=${{ steps.services.outputs.frontend }}
+            wr.replay=${{ steps.services.outputs.replay }}
           build-args: |
             GIT_SHA=${{ github.sha }}
           cache-from: type=gha

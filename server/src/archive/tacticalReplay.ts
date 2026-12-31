@@ -1,9 +1,9 @@
-import { parseSdfzBuffer } from '../analyzer/sdfzParser.js';
+import { parseReplay } from '../services/replayClient.js';
 
 // Never forward a demo packet or parser object. Emit only coarse relative
 // times, match-local slots and tactical positions on a 64-elmo grid.
 export async function tacticalReplay(input: Buffer, expectedMap?: string) {
-  const { summary, preview } = await parseSdfzBuffer(input, 64 * 1024 * 1024);
+  const { summary, preview } = await parseReplay(input, 64 * 1024 * 1024);
   if (expectedMap && summary.mapName.trim().toLowerCase() !== expectedMap.toLowerCase()) {
     throw new Error('Replay does not match the selected map');
   }

@@ -1,3 +1,4 @@
+import { archiveClient } from '../services/replayClient.js';
 import { GameController } from '../games/controller.js';
 import path from 'node:path';
 import type { RoomState } from '@within-reason/shared';
@@ -32,16 +33,15 @@ export function createMatchServices(options: ServerAppOptions, now: () => number
         ? path.dirname(resolvedCacheDir)
         : resolvedCacheDir;
   }
+  const socket = process.env.WR_REPLAY_SOCKET;
+  if (socket && !options.gameDirectory) throw Error('Remote archive requires independent workers');
+  const archiveConfig = resolveArchiveConfig({
+    dataDir: archiveDataDir, archiveDir: options.archiveDir, maxBytes: options.archiveMaxBytes,
+  });
   const matchArchiveService =
     options.matchArchiveService ??
     options.matchRunnerOptions?.matchArchiveService ??
-    new MatchArchiveService(
-      resolveArchiveConfig({
-        dataDir: archiveDataDir,
-        archiveDir: options.archiveDir,
-        maxBytes: options.archiveMaxBytes,
-      }),
-    );
+    (socket ? archiveClient(socket, archiveConfig) : new MatchArchiveService(archiveConfig));
   const accounts = options.accounts && new Accounts(options.accounts, now);
   const pendingMasks = matchArchiveService.recoverAccountMasks(
     accounts?.reviews().flatMap((review) => review.matches) ?? [],

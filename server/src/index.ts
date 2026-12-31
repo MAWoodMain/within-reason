@@ -319,7 +319,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     broadcastToRoom,
   });
 
-  registerHttpFallbacks(app, options.staticDir);
+  registerHttpFallbacks(app, process.env.WR_GATEWAY === '1' ? '' : options.staticDir);
 
   connectWebSockets({
     server,
@@ -403,10 +403,11 @@ if (isMainEntrypoint()) {
     maxAIsPerWorker,
   });
 
-  serverApp.server.listen(httpPort, '0.0.0.0', () => {
+  const bind = process.env.WR_GATEWAY === '1' ? '127.0.0.1' : '0.0.0.0';
+  serverApp.server.listen(httpPort, bind, () => {
     const maxPort = poolConfig.basePort + poolConfig.maxGameServers - 1;
     console.log(
-      `[within-reason] Lobby server listening on http://0.0.0.0:${httpPort} (UDP ports=${poolConfig.basePort}-${maxPort}, maxGameServers=${poolConfig.maxGameServers}, idleTimeoutMin=${poolConfig.lobbyIdleTimeoutMinutes}, hostGraceSec=${poolConfig.hostDisconnectGraceSeconds}, maxAIsPerWorker=${maxAIsPerWorker})`,
+      `[within-reason] Lobby server listening on http://${bind}:${httpPort} (UDP ports=${poolConfig.basePort}-${maxPort}, maxGameServers=${poolConfig.maxGameServers}, idleTimeoutMin=${poolConfig.lobbyIdleTimeoutMinutes}, hostGraceSec=${poolConfig.hostDisconnectGraceSeconds}, maxAIsPerWorker=${maxAIsPerWorker})`,
     );
   });
 

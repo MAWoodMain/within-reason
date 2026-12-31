@@ -3,7 +3,7 @@ import WebSocket from 'ws';
 
 import type { ReplayPreviewData, RoomState, ServerWsMessage } from '@within-reason/shared';
 
-import { parseSdfzBuffer } from '../analyzer/sdfzParser.js';
+import { parseReplay } from '../services/replayClient.js';
 import { UserMetricsService } from '../metrics/userMetricsService.js';
 import { Accounts, AccountError } from '../security/accounts.js';
 import { isMatchStatusActive, RoomError, RoomManager } from '../rooms/roomManager.js';
@@ -126,7 +126,7 @@ export function registerReplayRoutes({
           demoBuffer = fetched.buffer;
         }
 
-        const parsedReplay = await parseSdfzBuffer(demoBuffer, maxDecompressedBytes);
+        const parsedReplay = await parseReplay(demoBuffer, maxDecompressedBytes);
 
         const created = roomManager.createRoom({
           parsedReplay,
@@ -214,7 +214,7 @@ export function registerReplayRoutes({
           demoBuffer = fetched.buffer;
         }
 
-        const parsedReplay = await parseSdfzBuffer(demoBuffer, maxDecompressedBytes);
+        const parsedReplay = await parseReplay(demoBuffer, maxDecompressedBytes);
 
         if (accounts && !resolveRoomMemberAuth(req, roomId)) {
           throw new AccountError(401, 'Sign in to edit the lobby.');
