@@ -989,7 +989,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   if (deps.replayAnalysis) adminRouter.use('/replay-analysis', deps.replayAnalysis);
   const checkVersion = createVersionCheck();
   adminRouter.get('/version', async (_req, res) => {
-    res.set('Cache-Control', 'no-store').json(await checkVersion());
+    const version = await checkVersion();
+    const report = deps.infrastructure.releaseStatus();
+    res.set('Cache-Control', 'no-store').json(report?.services
+      ? { ...version, deployed: report.current } : version);
   });
   const accounts = deps.accounts;
   if (accounts) {

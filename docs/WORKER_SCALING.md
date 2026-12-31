@@ -12,7 +12,7 @@ Open **Admin → Infrastructure → Game servers** on a [rolling deployment](ROL
 
 A connected waiting room also counts toward demand. The controller adds the larger of waiting rooms or spare workers to occupied slots, then applies minimum and maximum. With defaults, expect one running worker when quiet, two during one game and three during two games. Available counts ready starts, so a newly opened room may need to wait for a worker heartbeat. Lowering the maximum limits new starts immediately. A game in progress or awaiting cleanup retains its slot even above the new limit.
 
-The panel shows target, state, build, uptime, CPU and memory. Docker samples are collected about every 30 seconds. Stopped workers retain their container and port assignment. A controller restart begins a fresh idle observation window. The host can wake dormant workers on boot. Before an update or rollback the controller wakes the entire provisioned pool for compatibility checks. Normal scaling resumes after draining.
+The panel shows target, state, build, uptime, CPU and memory. Docker samples are collected about every 30 seconds. Stopped workers retain their container and port assignment. A controller restart begins a fresh idle observation window. The host can wake dormant workers on boot. Before a full update or rollback the controller wakes the entire provisioned pool for compatibility checks. Normal scaling resumes after draining.
 
 ## Operation and recovery
 

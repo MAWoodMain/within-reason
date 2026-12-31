@@ -170,3 +170,58 @@ test('respects recent completions, fixed count, lowered limits and connected wai
   tick();
   assert.deepEqual(changes.at(-1), [2,'Stop']);
 });
+
+function splitFixture() {
+  const f = fixture();
+  const { host, state, changes } = f;
+  host.split = true;
+  state.current.parts = { core: 'a', frontend: 'b', replay: 'c' };
+  host.next = { sha: 'site', parts: { ...state.current.parts, frontend: 'd' } };
+  host.discover = async () => host.next;
+  const replace = host.replace.bind(host);
+  host.replace = (role, image) => {
+    if (['frontend','replay'].includes(role)) changes.push(role + '-' + image.sha);
+    else replace(role, image);
+  };
+  host.healthy = () => false;
+  host.waitService = async (role, image) => {
+    if (host.fail === role && image.sha === 'site') throw Error('Readiness failed');
+  };
+  return f;
+}
+
+test('frontend and replay releases and rollback leave the lobby and game slots alone', async () => {
+  const { host, changes, state, tick } = splitFixture();
+  host.waiting = true;
+  await tick(2);
+  assert.deepEqual(changes, ['frontend-site']);
+  host.next = { sha: 'parser', parts: { ...host.next.parts, replay: 'e' } };
+  host.action = 'check';
+  await tick();
+  assert.equal(state.current.sha, 'parser');
+  host.action = 'rollback';
+  await tick();
+  assert.equal(state.current.sha, 'site');
+  assert.deepEqual(changes, ['frontend-site','replay-parser','replay-site']);
+  assert.equal(host.locked, false);
+});
+
+test('a failed independent service rolls back without taking the lobby lock', async () => {
+  const { host, state, changes, tick } = splitFixture();
+  host.fail = 'frontend';
+  await tick(4);
+  assert.equal(state.current.sha,'old');
+  assert.equal(state.automatic,false);
+  assert.deepEqual(changes,['frontend-site','frontend-old']);
+});
+
+test('after a frontend-only release use the physical lobby build for the next full release', async () => {
+  const { host, state, changes, tick } = splitFixture();
+  await tick(2);
+  host.next = { sha: 'all', parts: { ...host.next.parts, core: 'z' } };
+  host.action = 'check';
+  await tick(2);
+  assert.ok(changes.includes('lobby-all'));
+  assert.equal(state.current.sha, 'all');
+  assert.ok(!changes.includes('slot1-all'));
+});

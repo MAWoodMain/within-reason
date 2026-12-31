@@ -6,6 +6,17 @@ import { controller, initial } from './rollout.mjs';
 const adapter = host();
 const file = '/state/release.json';
 const state = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : initial(adapter.initial());
+if (adapter.split && !state.current.parts) {
+  if (state.job) throw Error('Finish the pending release before migration');
+  const current = adapter.initial();
+  if (!current.parts || current.sha !== state.current.sha) throw Error('Incompatible baseline');
+  state.current = current;
+  // A pre-split image cannot run the new entry points.
+  delete state.previous;
+  delete state.candidate;
+  state.revision++;
+  persist(file, state);
+}
 const agent = controller(state, adapter, value => persist(file, value));
 for (;;) {
   try { await agent.tick(); } catch { console.warn('Release controller waiting for host or lobby'); }

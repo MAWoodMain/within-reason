@@ -27,6 +27,11 @@ export function identify(ref) {
   if (!/^[a-f0-9]{40}$/.test(sha) || !digest || image.Config.Labels?.['wr.rollout'] !== '1') {
     throw Error('Unsupported release');
   }
+  const labels = image.Config.Labels;
+  const parts = Object.fromEntries(['core','replay','frontend'].map(k => [k, labels['wr.' + k]]));
+  if (labels['wr.services'] === '1' && Object.values(parts).every(v => /^[a-f0-9]{64}$/.test(v))) {
+    return { sha, digest, parts };
+  }
   return { sha, digest };
 }
 
@@ -51,6 +56,38 @@ export function host() {
   if (!count || !lobby || !stack.name) throw Error('Invalid stack');
   for (let i = 1; i <= count; i++) {
     if (Number(stack.services['slot' + i].environment.WR_GAME_SLOT) !== i) throw Error('Invalid slot');
+  }
+  const split = !!stack.services.gateway;
+  const roles = ['gateway', 'frontend', 'replay', 'lobby'];
+  if (split && roles.some(k => !stack.services[k]?.container_name)) throw Error('Incomplete services');
+  function inspect(role) {
+    if (!roles.includes(role)) throw Error('Unknown service');
+    const format = '{{.State.Health.Status}} {{.Image}} {{index .Config.Labels "org.opencontainers.image.revision"}}';
+    const [state, image, sha] = docker(['inspect','--type','container','--format',format,
+      stack.services[role].container_name]).split(' ');
+    return { state, image, sha: /^[a-f0-9]{40}$/.test(sha) ? sha : undefined };
+  }
+  function healthy(role, release) {
+    try {
+      const row = inspect(role);
+      return row.state === 'healthy' && row.sha === release.sha &&
+        row.image === docker(['image','inspect','--format','{{.Id}}',release.digest]);
+    } catch { return false; }
+  }
+  let serviceTime = 0;
+  let services;
+  function serviceStatus() {
+    if (!split) return;
+    if (Date.now() - serviceTime > 15000) {
+      services = roles.map(role => {
+        try {
+          const { state, sha } = inspect(role);
+          return { role, state, sha };
+        } catch { return { role, state: 'unavailable' }; }
+      });
+      serviceTime = Date.now();
+    }
+    return services;
   }
   const names = Array.from({ length: count }, (_, i) => stack.services['slot' + (i + 1)].container_name);
   if (names.some(name => !/^[a-zA-Z0-9][a-zA-Z0-9_.-]+$/.test(name)) || new Set(names).size !== count) {
@@ -105,7 +142,15 @@ export function host() {
       JSON.stringify({ operation, report })));
   }
   return {
-    count, call, discover, inventory, change,
+    count, call, discover, inventory, change, split, healthy, serviceStatus,
+    async waitService(role, release) {
+      const end = Date.now() + 90000;
+      do {
+        await wait(2000);
+        if (healthy(role, release)) return;
+      } while (Date.now() < end);
+      throw Error('Service readiness deadline exceeded');
+    },
     initial: () => identify(stack.services.lobby.image),
     ensure(release) {
       try { if (identify(release.digest).sha === release.sha) return; } catch {}
@@ -113,6 +158,10 @@ export function host() {
       if (identify(release.digest).sha !== release.sha) throw Error('Missing image');
     },
     replace(service, release) {
+      if (!['lobby','frontend','replay'].includes(service) && !/^slot[1-9][0-9]*$/.test(service)) {
+        throw Error('Unexpected service');
+      }
+      serviceTime = 0;
       const config = stack.services[service];
       config.image = release.digest;
       if (service === 'lobby') config.environment.WR_UPDATE_UNTIL = String(Date.now() + 240000);

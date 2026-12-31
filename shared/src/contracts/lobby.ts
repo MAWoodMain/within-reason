@@ -295,6 +295,7 @@ export interface InfrastructureChange {
 
 export type ReleaseAction = 'enable' | 'pause' | 'check' | 'deploy' | 'rollback';
 export interface ReleaseStatus {
+  services?: Array<{ role: string; state: string; sha?: string }>;
   pool?: PoolReport;
   revision: number;
   automatic: boolean;

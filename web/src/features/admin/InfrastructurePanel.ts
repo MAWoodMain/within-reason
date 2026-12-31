@@ -129,7 +129,7 @@ export class InfrastructurePanel {
       item.disabled = disabled || offline || !!r.pending;
       item.addEventListener('click', async () => {
         if (['rollback', 'deploy', 'enable'].includes(action) &&
-            !window.confirm(name + '? The lobby will reconnect during updates. Running games keep their workers.')) return;
+            !window.confirm(name + '? Updates to the lobby may require a reconnect. Running games keep their workers.')) return;
         item.disabled = true;
         try {
           await requestRelease(this.controller.signal, r.revision, action);
@@ -146,8 +146,11 @@ export class InfrastructurePanel {
       hint('Automatic updates ' + (r.automatic ? 'on' : 'off') + ' · ' +
         (r.checked ? 'Last check ' + new Date(r.checked).toLocaleString() : 'Awaiting first check')),
       el('div', { className: 'admin-live-stats-grid' },
-        buildStatCard('Lobby', short(r.current)), buildStatCard('Candidate', short(r.candidate)),
+        buildStatCard(r.services ? 'Release' : 'Lobby', short(r.current)), buildStatCard('Candidate', short(r.candidate)),
         buildStatCard('Previous', short(r.previous))),
+      ...(r.services ? [el('div', { className: 'admin-live-stats-grid' }, ...r.services.map(service =>
+        buildStatCard(service.role + (service.sha ? ' · ' + short(service.sha) : ''),
+          service.state, service.state === 'healthy' ? '' : 'is-danger')))] : []),
       hint(offline ? 'Controller offline' : r.pending ? 'Requested · ' + r.pending : r.message),
       hint('Checks master every 10 minutes. Pausing prevents future automatic deployments. Rollback also pauses updates.'),
       el('div', { className: 'ra-actions' },

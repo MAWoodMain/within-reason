@@ -1,3 +1,4 @@
+import { deployServices, plan } from './services.mjs';
 import { scaler } from './scaling.mjs';
 
 // Persist intent before touching Docker. Reconcile from observed builds on
@@ -17,14 +18,15 @@ export function controller(s, host, save) {
   }
   function status() {
     return {
-      pool: pool.report(), revision: s.revision, automatic: s.automatic, current: s.current.sha,
+      services: host.serviceStatus?.(), pool: pool.report(), revision: s.revision, automatic: s.automatic, current: s.current.sha,
       candidate: s.candidate?.sha, previous: s.job?.rollback ? undefined :
         (s.job?.swapped ? s.job.from.sha : s.previous?.sha),
       target: s.job?.to.sha, history: s.history, message: s.message, checked: s.checked,
     };
   }
   function begin(to, rollback) {
-    s.job = { from: s.current, to, rollback };
+    const deployment = host.split ? plan(s.current, to) : { full: true };
+    s.job = { from: s.current, to, rollback, ...deployment };
     delete s.candidate;
     if (rollback) s.automatic = false;
     commit((rollback ? 'Rollback requested · ' : 'Update requested · ') + to.sha.slice(0, 10));
@@ -46,6 +48,7 @@ export function controller(s, host, save) {
         commit('Master, CI or image unavailable · retry in 10 minutes', !!action);
         return;
       }
+      if (host.split && !release.parts) return commit('Image missing service fingerprints', !!action);
       s.checked = Date.now();
       if (release.sha !== s.current.sha) s.candidate = release;
       if (s.candidate && s.automatic && release.sha !== s.failed) begin(release, false);
@@ -78,9 +81,18 @@ export function controller(s, host, save) {
   }
   async function step(job) {
     if (job.halted) return;
+    await deployServices(job, host, commit);
+    if (job.full === false) {
+      if (!job.restore) s.previous = job.from;
+      s.lobby ??= s.current;
+      s.current = job.to;
+      delete s.job;
+      commit((job.rollback ? 'Rolled back to ' : 'Deployed ') + job.to.sha.slice(0, 10) + ' · lobby unchanged');
+      return;
+    }
     if (!job.swapping && !job.swapped) {
       const h = host.call('health');
-      if (h.build !== job.from.sha || !consistent(h) ||
+      if (h.build !== (s.lobby ?? job.from).sha || !consistent(h) ||
           (!job.repair && (h.workers.length !== host.count || h.workers.some(w => !w.online))) ||
           (!job.rollback && !h.workers.some(w => w.phase === 'idle'))) {
         return commit('Waiting for healthy workers and a free slot', false);
@@ -101,6 +113,7 @@ export function controller(s, host, save) {
       }
       if (!consistent(h)) throw Error('Reservation mismatch');
       s.current = job.to;
+      delete s.lobby;
       if (job.repair && !h.workers.some(w => w.port === job.repair && w.build === h.build)) {
         await replaceIdle(h, job.repair, job);
       } else if (!h.workers.some(w => w.online && w.build === h.build)) {
@@ -133,13 +146,13 @@ export function controller(s, host, save) {
       // Never act on a snapshot taken before a potentially slow image pull.
       if (Date.now() - started > 5000) return;
       if (!s.job?.swapped && !s.job?.restore && !s.job?.halted) {
-        if (!pool.reconcile(request.pool, !!s.job)) return;
+        if (!pool.reconcile(request.pool, !!s.job?.full) && s.job?.full !== false) return;
       }
     }
     const job = s.job;
     if (!job) return;
     try { await step(job); } catch {
-      if (!job.swapping && !job.replacing) {
+      if (!job.swapping && !job.replacing && !job.changing) {
         return commit('Waiting for lobby or pinned images', false);
       }
       s.automatic = false;
@@ -152,7 +165,9 @@ export function controller(s, host, save) {
       s.failed = job.to.sha;
       // Before admission opens the original fence protects the restore.
       // A later slot failure must acquire a fresh fence on the new lobby.
+      const services = host.split ? plan(job.to, job.from).services : [];
       s.job = { rollback: true, restore: true, from: job.to, to: job.from,
+        full: !job.changing, services,
         repair: job.replacing, swapping: job.swapping };
       commit('Health check failed · restoring ' + job.from.sha.slice(0, 10));
       if (job.swapping) host.replace('lobby', job.from);
