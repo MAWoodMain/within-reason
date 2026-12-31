@@ -21,6 +21,16 @@ class DiscoveryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             list(discover.blocks('[modoptions]\n{\nstartmetal=1;\nstartmetal=2;\n}', 'modoptions'))
 
+    def test_start_suggestions_are_map_specific(self):
+        fixture = json.loads(Path(__file__).with_name('suggestions.test.json').read_text())
+        options = json.loads(Path(__file__).with_name('standard.json').read_text())
+        options['mapmetadata_startpos'] = fixture['value']
+        self.assertTrue(discover.standard(options, map_name=fixture['map']))
+        self.assertFalse(discover.standard(options, map_name='Otago 1.43'))
+        for change in [dict(mapmetadata_startpos=fixture['value']+'x'),
+                       dict(mapmetadata_startbox_override=fixture['value']), dict(easytax='1')]:
+            self.assertFalse(discover.standard({**options, **change}, map_name=fixture['map']))
+
     def test_versioned_flag(self):
         options = json.loads(Path(discover.__file__).with_name('standard.json').read_text())
         del options['ci_test_run']

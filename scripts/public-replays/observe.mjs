@@ -9,6 +9,7 @@ import { padl } from './padl.mjs';
 
 const sandbox = fileURLToPath(new URL('../../.test-sandbox/', import.meta.url));
 const defaults = JSON.parse(fs.readFileSync(new URL('./standard.json', import.meta.url)));
+const startSuggestions = JSON.parse(fs.readFileSync(new URL('./startSuggestions.json', import.meta.url)));
 const engine = '2026.09.03';
 // Exact rapid packages from the reviewed study window and pilot.
 const packages = new Map([
@@ -80,6 +81,8 @@ export function screen(raw, data, salt) {
   const options = blocks.get('modoptions') ?? {};
   for (const key of new Set([...Object.keys(defaults), ...Object.keys(options)])) {
     const value = options[key];
+    if (key === 'mapmetadata_startpos' && value &&
+      createHash('sha256').update(value).digest('hex') === startSuggestions[data.map]) continue;
     // The five older packages do not define ci_test_run. Reject injected values.
     if (key === 'ci_test_run' && ['32018-ad135b9','32071-e1cbffe','32159-bd98fc0','32235-f9206a9','32279-1d0dc3b'].includes(version)) {
       requireThat(value === undefined, 'Unreviewed or changed mod option');

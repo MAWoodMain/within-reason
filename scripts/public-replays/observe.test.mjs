@@ -97,3 +97,14 @@ test('map overrides must match the exact reviewed map version', () => {
   assert.throws(() => run({waterdamage:0}), /override/);
   assert.throws(() => run({fog:0}), /override/);
 });
+
+test('reviewed UI start suggestions cannot authorise other maps or overrides', () => {
+  const {map, value} = JSON.parse(fs.readFileSync(new URL('./suggestions.test.json', import.meta.url)));
+  const run = (name, changes = {}) => screen(
+    fixture({mapmetadata_startpos:value, ...changes}, metadata.game_version, name), {...metadata, map:name}, 'test');
+  run(map);
+  assert.throws(() => run('Otago 1.43'), /mod option/);
+  assert.throws(() => run(map, {mapmetadata_startpos:value+'x'}), /mod option/);
+  assert.throws(() => run(map, {mapmetadata_startbox_override:value}), /mod option/);
+  assert.throws(() => run(map, {easytax:1}), /mod option/);
+});

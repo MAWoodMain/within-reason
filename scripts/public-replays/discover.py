@@ -3,6 +3,7 @@ Use only with official Parquet tables. Replay headers and sidecars are private.
 """
 import argparse
 import gzip
+import hashlib
 import json
 import math
 import os
@@ -20,6 +21,7 @@ from urllib.request import HTTPRedirectHandler, build_opener
 TABLES = "https://data-marts.beyondallreason.dev/"
 DEMOS = "https://storage.uk.cloud.ovh.net/v1/AUTH_10286efc0d334efd917d476d7183232e/BAR/demos/"
 MAP_SETTINGS = json.loads((Path(__file__).resolve().parents[2] / "server/src/strategy/duelMaps.json").read_text())
+START_SUGGESTIONS = json.loads(Path(__file__).with_name("startSuggestions.json").read_text())
 MAPS = tuple(MAP_SETTINGS)
 BUILDS = ("32317-cc6cdd6", "32279-1d0dc3b", "32235-f9206a9", "32159-bd98fc0",
           "32071-e1cbffe", "32018-ad135b9")
@@ -106,7 +108,7 @@ def blocks(script, name):
         yield result
 
 
-def standard(settings, version="Beyond All Reason test-32317-cc6cdd6"):
+def standard(settings, version="Beyond All Reason test-32317-cc6cdd6", map_name=None):
     # Compare the entire normalized option set. New options need review.
     variable = {'date_year', 'date_month', 'date_day', 'date_hour', 'mapmetadata_startboxes_set',
                 'allowpausegameplay', 'allowunitcontrolwidgets'}
@@ -119,6 +121,10 @@ def standard(settings, version="Beyond All Reason test-32317-cc6cdd6"):
     if version in {'Beyond All Reason test-' + build for build in
                    ('32018-ad135b9', '32071-e1cbffe', '32159-bd98fc0', '32235-f9206a9', '32279-1d0dc3b')}:
         del defaults['ci_test_run']
+    # Only exact reviewed UI suggestions, never start box overrides.
+    suggestions = actual.get('mapmetadata_startpos')
+    if suggestions and hashlib.sha256(suggestions.encode()).hexdigest() == START_SUGGESTIONS.get(map_name):
+        actual['mapmetadata_startpos'] = ''
     return actual == defaults
 
 
@@ -151,7 +157,7 @@ def screened(path, metadata):
     options = list(blocks(script, 'modoptions'))
     teams = list(blocks(script, r'team\d+'))
     players = [p for p in blocks(script, r'player\d+') if p.get('spectator') == '0']
-    return (len(options) == 1 and standard(options[0], metadata['game_version']) and
+    return (len(options) == 1 and standard(options[0], metadata['game_version'], metadata['map']) and
             standard_map(script, metadata['map']) and
             len(teams) == 2 and all(float(t.get('handicap', 0)) == 0 for t in teams) and
             len(players) == 2 and {p.get('team') for p in players} == {'0', '1'} and
