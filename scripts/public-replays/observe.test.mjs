@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { checkPlayback, screen } from './observe.mjs';
+import path from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { checkPlayback, installObserver, screen } from './observe.mjs';
 import { padl } from './padl.mjs';
 
 const metadata = {
@@ -107,4 +109,40 @@ test('reviewed UI start suggestions cannot authorise other maps or overrides', (
   assert.throws(() => run(map, {mapmetadata_startpos:value+'x'}), /mod option/);
   assert.throws(() => run(map, {mapmetadata_startbox_override:value}), /mod option/);
   assert.throws(() => run(map, {easytax:1}), /mod option/);
+});
+
+test('headless holiday guard changes only older private visual code', {
+  skip: !process.env.WR_TEST_PUBLIC_PACKAGES,
+}, () => {
+  const data = process.env.WR_TEST_PUBLIC_PACKAGES;
+  const builds = ['32018-ad135b9','32071-e1cbffe','32235-f9206a9','32159-bd98fc0','32279-1d0dc3b','32317-cc6cdd6'];
+  fs.mkdirSync('.test-sandbox',{recursive:true});
+  for (const build of builds) {
+    const version = 'Beyond All Reason test-'+build;
+    const latest = version === metadata.game_version;
+    const raw = fixture(latest ? {} : {ci_test_run:null}, version);
+    const {packageName} = screen(raw, {...metadata,game_version:version}, 'test');
+    const read = root => gunzipSync(fs.readFileSync(path.join(root,'packages',packageName)));
+    const original = read(data);
+    const name = 'luarules/gadgets/unit_xmas.lua';
+    const offset = original.indexOf(name)+name.length;
+    assert.ok(offset >= name.length);
+    const source = (root, manifest) => {
+      const id = manifest.toString('hex',offset,offset+16);
+      return gunzipSync(fs.readFileSync(path.join(root,'pool',id.slice(0,2),id.slice(2)+'.gz'))).toString();
+    };
+    const before = source(data,original);
+    const run = fs.mkdtempSync('.test-sandbox/public-package-');
+    try {
+      installObserver(data,run,packageName);
+      const after = source(run,read(run));
+      const branch = 'if not gadgetHandler:IsSyncedCode() then';
+      const expected = latest ? before : before.replace(branch,branch+'\n\tif not gl.SetUnitBufferUniforms then return false end');
+      assert.equal(after === expected,true,build);
+      assert.equal(after.includes('if not gl.SetUnitBufferUniforms then'),true,build);
+      assert.equal(read(data).equals(original),true);
+    } finally {
+      fs.rmSync(run,{recursive:true,force:true});
+    }
+  }
 });

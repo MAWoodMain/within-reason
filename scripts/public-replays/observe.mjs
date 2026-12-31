@@ -124,29 +124,60 @@ export function screen(raw, data, salt) {
   };
 }
 
-// Append the observer to a private rapid manifest. Only read installed blobs.
-// Rapid's manifest format uses an MD5 content address followed by CRC and size.
-function installObserver(data, run, packageName) {
-  const code = fs.readFileSync(new URL('./observer.lua',import.meta.url));
-  const hash = createHash('md5').update(code).digest();
-  const name = Buffer.from('luarules/gadgets/zzz_public_duel.lua');
-  const tail = Buffer.alloc(8);
-  tail.writeUInt32BE(crc32(code),0);
-  tail.writeUInt32BE(code.length,4);
+// Backport build 32317's headless guard to the three reviewed older
+// revisions of the cosmetic gadget. Never change its synced branch.
+const unguardedXmas = new Set([
+  '8723939c82045d072364c108f87b69fb9c11c1bdcdc90524a2ea9760fa1f12b9',
+  '5caafcaa1c3b7f4b1aa7549b84932cecfb1c1ad742a7ce9e72b6258fcbf34906',
+  'ee06b38f1346d883eb9b8b0bb20c16bb22103576beef98b6c3052d7a1e957b13',
+]);
+
+// Rapid uses an MD5 content address followed by CRC and size.
+function addBlob(run, code) {
+  const record = Buffer.alloc(24);
+  createHash('md5').update(code).digest().copy(record);
+  record.writeUInt32BE(crc32(code),16);
+  record.writeUInt32BE(code.length,20);
+  const address = record.toString('hex',0,16);
+  const dir = path.join(run,'pool',address.slice(0,2));
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,address.slice(2)+'.gz'),gzipSync(code));
+  return record;
+}
+
+export function installObserver(data, run, packageName) {
   const manifest = gunzipSync(fs.readFileSync(path.join(data,'packages',packageName)));
-  const updated = Buffer.concat([manifest,Buffer.from([name.length]),name,hash,tail]);
+  for (let offset = 0; offset < manifest.length;) {
+    const length = manifest[offset++];
+    const start = offset + length;
+    requireThat(start+24 <= manifest.length, 'Truncated Rapid entry');
+    if (manifest.toString('utf8',offset,start) === 'luarules/gadgets/unit_xmas.lua') {
+      const address = manifest.toString('hex',start,start+16);
+      const file = path.join(data,'pool',address.slice(0,2),address.slice(2)+'.gz');
+      const source = gunzipSync(fs.readFileSync(file));
+      if (unguardedXmas.has(createHash('sha256').update(source).digest('hex'))) {
+        const branch = 'if not gadgetHandler:IsSyncedCode() then';
+        const guarded = source.toString().replace(branch, branch+'\n\tif not gl.SetUnitBufferUniforms then return false end');
+        addBlob(run,Buffer.from(guarded)).copy(manifest,start);
+      }
+      break;
+    }
+    offset = start+24;
+  }
+  const code = fs.readFileSync(new URL('./observer.lua',import.meta.url));
+  const name = Buffer.from('luarules/gadgets/zzz_public_duel.lua');
+  const updated = Buffer.concat([manifest,Buffer.from([name.length]),name,addBlob(run,code)]);
   fs.mkdirSync(path.join(run,'packages'));
   fs.writeFileSync(path.join(run,'packages',packageName),gzipSync(updated));
-  const address = hash.toString('hex');
-  const prefix = address.slice(0,2);
-  fs.mkdirSync(path.join(run,'pool',prefix),{recursive:true});
-  fs.writeFileSync(path.join(run,'pool',prefix,address.slice(2)+'.gz'),gzipSync(code));
   for (const shard of fs.readdirSync(path.join(data,'pool'))) {
     const source = path.join(data,'pool',shard);
     const target = path.join(run,'pool',shard);
-    if (shard !== prefix) fs.symlinkSync(source,target,'dir');
-    else for (const blob of fs.readdirSync(source)) {
-      if (blob !== address.slice(2)+'.gz') fs.symlinkSync(path.join(source,blob), path.join(target,blob),'file');
+    if (!fs.existsSync(target)) fs.symlinkSync(source,target,'dir');
+    else {
+      const local = new Set(fs.readdirSync(target));
+      for (const blob of fs.readdirSync(source)) {
+        if (!local.has(blob)) fs.symlinkSync(path.join(source,blob), path.join(target,blob),'file');
+      }
     }
   }
 }
