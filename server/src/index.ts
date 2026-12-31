@@ -18,6 +18,8 @@ import { parseMultiLobbyConfig } from './orchestrator/serverPool.js';
 import { DEFAULT_MAX_AIS_PER_WORKER } from './rooms/roomManager.js';
 import { ROOM_ACCESS_MAX_AGE_MS } from './security/browserSessionStore.js';
 import { DEFAULT_MAX_REPLAY_BYTES } from './security/urlGuard.js';
+import { registerStrategyRoutes } from './strategy/routes.js';
+import { StrategyStore } from './strategy/store.js';
 import { registerAccountRoutes } from './routes/accounts.js';
 import { registerDownloadRoutes } from './routes/downloads.js';
 import { registerCatalogRoutes } from './routes/catalog.js';
@@ -40,7 +42,8 @@ export type {
 export { MIN_RECOMMENDED_LAUNCHER_VERSION, isLauncherVersionOutdated } from './routes/launch.js';
 
 export function createServerApp(options: ServerAppOptions): ServerApp {
-  const { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256 } = resolveAdminCredentials(options);
+  const credentials = resolveAdminCredentials(options);
+  const { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256 } = credentials;
   const showLightweightLauncher = process.env.WITHIN_REASON_SHOW_LIGHTWEIGHT_LAUNCHER === 'true';
   const maxUploadBytes = options.maxUploadBytes ?? DEFAULT_MAX_REPLAY_BYTES;
   const maxDecompressedBytes = options.maxDecompressedBytes ?? DEFAULT_MAX_DECOMPRESSED_BYTES;
@@ -116,7 +119,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const server = http.createServer(app);
   const wss = new WebSocketServer({ noServer: true });
   const maybeMulter = createReplayUpload(maxUploadBytes);
+  const strategies = new StrategyStore(options.strategyDbPath ?? process.env.WITHIN_REASON_STRATEGY_DB_PATH ??
+    (process.env.VITEST ? ':memory:' : path.join(path.dirname(matchArchiveService.archiveDir), 'strategies.sqlite')));
+  registerStrategyRoutes(app, strategies, credentials, mapMetadata);
   const close = startServerLifecycle({
+    strategies,
     mutatorService,
     now,
     sweepArchive,

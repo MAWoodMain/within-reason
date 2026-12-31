@@ -62,6 +62,15 @@ export function resolveAdminCredentials(options: ServerAppOptions) {
     }
     reserved.add(key);
   }
+  const strategyToken = (options.strategyToken ?? process.env.WITHIN_REASON_STRATEGY_TOKEN ?? '').trim();
+  const replayImportToken = (options.replayImportToken ?? process.env.WITHIN_REASON_REPLAY_IMPORT_TOKEN ?? '').trim();
+  for (const key of [strategyToken, replayImportToken]) {
+    if (!key) continue;
+    if (!/^[!-~]{32,}$/.test(key) || reserved.has(key)) {
+      throw new Error('Use separate random strategy and replay import tokens of at least 32 characters');
+    }
+    reserved.add(key);
+  }
   const campaignReviewKeySha256 = (
     options.campaignReviewKeySha256 ?? process.env.WITHIN_REASON_CAMPAIGN_REVIEW_KEY_SHA256 ?? ''
   ).trim();
@@ -70,7 +79,7 @@ export function resolveAdminCredentials(options: ServerAppOptions) {
         createHash('sha256').update(key).digest('hex') === campaignReviewKeySha256))) {
     throw new Error('Use the SHA-256 digest of a separate random campaign review key');
   }
-  return { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256 };
+  return { adminToken, diagnosticsToken, diagnosticsDetailToken, campaignReviewKeySha256, strategyToken, replayImportToken };
 }
 
 interface AccessOptions {

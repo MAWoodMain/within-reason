@@ -11,6 +11,7 @@ interface LifecycleOptions extends Pick<
   sweepArchive: boolean;
   accounts?: Accounts;
   metrics?: UserMetricsService;
+  strategies: { close(): void };
   matchController: MatchController;
   mutatorService: MutatorService;
   clients: Set<ConnectedClient>;
@@ -22,6 +23,7 @@ export function startServerLifecycle({
   sweepArchive,
   accounts,
   metrics,
+  strategies,
   matchArchiveService,
   roomManager,
   serverPool,
@@ -89,6 +91,7 @@ export function startServerLifecycle({
     // Drain these callbacks before disposing rooms and their backing stores.
     roomManager.dispose();
     accounts?.close();
+    strategies.close();
     metrics?.close();
   };
 }

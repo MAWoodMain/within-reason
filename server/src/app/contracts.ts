@@ -113,6 +113,9 @@ export interface ServerAppOptions {
   mutatorService?: MutatorService;
   matchController?: MatchController;
   matchRunnerOptions?: MatchRunnerOptions;
+  strategyDbPath?: string;
+  strategyToken?: string;
+  replayImportToken?: string;
   metricsDbPath?: string;
   archiveDir?: string;
   archiveMaxBytes?: number;

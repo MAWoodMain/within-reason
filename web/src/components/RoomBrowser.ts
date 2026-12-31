@@ -277,6 +277,7 @@ export class RoomBrowserView {
       identityGroup,
       guideLink,
       el('div', { className: 'room-browser-host-controls' },
+        el('a', { className: 'btn btn-secondary btn-xs', text: 'Strategy library', attrs: { href: '/#strategies' } }),
         this.props.account && el('a', { className: 'btn btn-secondary btn-xs', text: 'Match history', attrs: { href: '/#history' } }),
         this.props.account?.admin && el('a', { className: 'btn btn-secondary btn-xs', text: 'Admin portal', attrs: { href: '/#admin' } }),
         this.props.account ? accountControls(this.props.account) : this.hostAuthBtn,

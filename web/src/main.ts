@@ -298,6 +298,18 @@ export class LobbyApp {
         } catch {
           host.replaceChildren('Field guide unavailable. ', el('a', { text: 'Back to lobbies', attrs: { href: '/' } }));
         }
+      } else if (/^#strategies(?:[?]|$)/.test(window.location.hash)) {
+        this.prepareBrowser(null);
+        this.headerRoomEl.textContent = 'Strategy library';
+        const host = el('section', { className: 'strategy-library', text: 'Loading strategy library…' });
+        this.mainEl.append(host);
+        try {
+          const { renderStrategyLibrary } = await import('./components/StrategyLibrary.js');
+          if (this.isStaleLobbyRoute(seq)) return;
+          void renderStrategyLibrary(host, window.location.hash);
+        } catch {
+          host.replaceChildren('Strategy library unavailable. ', el('a', { text: 'Back to lobbies', attrs: { href: '/' } }));
+        }
       } else if (this.account && /^#history(?:[/?]|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
         this.headerRoomEl.textContent = 'Match history';

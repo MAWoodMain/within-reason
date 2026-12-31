@@ -1,0 +1,51 @@
+.sl-battlefield { margin-block: 1.2rem; border-block: 1px solid var(--border); padding-block: .8rem; }
+.bf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 13rem; gap: 1rem; }
+.bf-board {
+  position: relative;
+  background-color: #0c1823;
+  background-image: linear-gradient(#7899ac30 1px, transparent 1px), linear-gradient(90deg, #7899ac30 1px, transparent 1px);
+  background-size: 10% 10%;
+  border: 1px solid var(--border-control);
+  overflow: hidden;
+}
+.bf-board img, .bf-board svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.bf-board img { opacity: .78; filter: saturate(.68) brightness(.85); }
+.bf-board svg { filter: drop-shadow(0 1px 2px #050d19ab); }
+.bf-head, .bf-layers, .bf-time { display: flex; align-items: center; gap: .6rem; justify-content: space-between; }
+.bf-head, .bf-layers { flex-wrap: wrap; }
+.bf-head { margin-bottom: .8rem; }
+.bf-layers label { display: inline-flex; align-items: center; font-size: .82rem; gap: .35rem; cursor: pointer; }
+.bf-layers input { margin: 0; }
+.bf-time { margin-top: .65rem; }
+.bf-time input { min-width: 0; flex: 1; cursor: pointer; }
+.bf-time output { font: .8rem var(--font-mono); white-space: nowrap; }
+.bf-time .btn { min-width: 5rem; }
+.bf-rail { display: flex; flex-direction: column; gap: .8rem; }
+.bf-side { border-top: 2px solid; padding: .7rem; background: var(--bg-card); }
+.bf-side strong { font: 700 1.12rem var(--font-display); letter-spacing: .04em; }
+.bf-side small { margin: .25rem 0 .55rem; display: block; }
+.bf-side button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: .4rem 0;
+  font: .82rem var(--font-sans);
+  color: var(--text);
+  border: none;
+  border-top: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+}
+.bf-side button:hover, .bf-side button time { color: var(--accent); }
+.bf-key { font-size: .82rem; line-height: 1.6; }
+.bf-rail > small { font: .8rem/1.5 var(--font-sans); }
+@media (max-width: 950px) {
+  .bf-layout { grid-template-columns: minmax(0,1fr); }
+  .bf-rail { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px,100%), 1fr)); }
+  .bf-key, .bf-rail > small { grid-column: 1 / -1; }
+}
+@media (max-width: 450px) {
+  .sl-game { padding: .65rem; }
+  .bf-time { gap: .35rem; }
+  .bf-time output { font-size: .71rem; }
+}
