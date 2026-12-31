@@ -70,12 +70,13 @@ if (knowledge !== undefined && (!flea || home !== 'armada' || away !== 'dust' ||
     !['unfamiliar', 'informed', 'experienced'].includes(knowledge))) {
   throw new Error('Knowledge trials use --normal-campaign armada dust --flea with a supported familiarity level.');
 }
-if (flea && (!['armada', 'dust'].includes(away) || (!knowledge && !['dust', 'cortex'].includes(home)) ||
+const mirror = calibrated && away === 'cortex';
+if (flea && ((!mirror && !['armada', 'dust'].includes(away)) || (!knowledge && !['dust', 'cortex'].includes(home)) ||
     opening || ['--comet', '--late', '--flank'].some(arg => args.includes(arg)))) {
   throw new Error('Flea trials require Cortex or Dust defending against Armada or Dust on Ravaged Remake.');
 }
 const seed = normal || arena || naval ? args.find(arg => arg.startsWith('--seed='))?.slice(7) ?? '1' : undefined;
-if (normal && (!Object.hasOwn(factions, home) || home === away || !Object.hasOwn(factions, away) ||
+if (normal && (!Object.hasOwn(factions, home) || (home === away && !mirror) || !Object.hasOwn(factions, away) ||
     !/^[1-9]\d{0,8}$/.test(seed))) throw new Error('Invalid ground match sides or seed');
 if ((arena || naval) && !/^[1-9]\d{0,8}$/.test(seed)) throw new Error('Invalid arena seed');
 const trial = ['pelagic-coast', 'pelagic-naval', 'pelagic-air', 'normal-arena', 'normal-campaign', 'quick-start', 'quick-sea', 'quick-combined', 'quick-preview', 'quick-discount', 'matchups', 'openings', 'pushes', 'dogfights', 'raids', 'broadsides', 'interceptors', 'escort', 'campaign', 'barb'].find(name => args.includes('--' + name));

@@ -79,7 +79,7 @@ local function start(t,name)
             m.p=point(x+dir*m.dx,z+dir*m.dz)
             m.p[4]=dir==1 and 2 or 0
         end
-        if t==0 then
+        if name=="cortex" then
             -- The three-extractor Cortex start observed on Ravaged.
             build("mex",spots[3].dx,spots[3].dz)
             build("wind",64,-352)
@@ -112,7 +112,7 @@ end
 local function queue(s,u)
     local prefix = s.team==1 and {"scout","scout","worker","scout","scout","worker",
         "raider","raider","raider","worker","worker"} or {"worker","raider","raider","worker"}
-    if config.calibrated and s.team==0 then
+    if config.calibrated and s.r==roles.cortex then
         prefix={"worker","raider","raider","raider","worker","raider","raider","raider","worker"}
     end
     if s.team==0 and config.knowledge then
@@ -225,13 +225,18 @@ function gadget:UnitDamaged(u,d,t,amount,emp,w,p,a,ad,at)
     end
 end
 local function move(s,u,a,time)
-    if config.calibrated and s.team==0 and not config.peace then
+    if config.calibrated and s.r==roles.cortex and not config.peace then
         -- Screen the expansions, sending the lead bot up the central lane.
         if not a.sent then
             local step=s.dir
-            if not s.patrol then
-                s.patrol=true
+            s.patrol=(s.patrol or 0)+1
+            if s.patrol==1 then
                 command(u,CMD.FIGHT,point(2560,2560))
+                command(u,CMD.FIGHT,point(5120-s.x,5120-s.z+step*416),{"shift"})
+            elseif config.away=="cortex" and s.patrol==2 then
+                -- Mirror control: the second bot searches the outside corridor.
+                command(u,CMD.FIGHT,point(s.x+step*320,2560))
+                command(u,CMD.FIGHT,point(s.x+step*320,5120-s.z),{"shift"})
                 command(u,CMD.FIGHT,point(5120-s.x,5120-s.z+step*416),{"shift"})
             else
                 local p=point(s.x+step*(a.lane==1 and 1100 or 240),s.z-step*(a.lane==1 and 240 or 1100))

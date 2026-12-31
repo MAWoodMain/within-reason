@@ -65,6 +65,8 @@ In mirrored stock tests against Armada the factory finished at 97.8–98.8s vers
 
 ## Four faction tests on Ravaged Remake
 
+The [expansion calibration and one-Technical comparison](OPENING_CALIBRATION.md) follow these initial tests. The original commands below retain their original queues.
+
 The [Flea controller](../scripts/verify-flea.lua) ran 60 six-minute scenarios with normal resources on BAR test-32317-cc6cdd6. Each condition used seeds 101 and 307 and both start orientations. See [measurements](padl/flea.csv) and [PADL experiment records](padl/experiments.jsonl). Two initial Dust defender runs failed a verifier assertion that expected the attacking scout in the defending queue. Both were repeated with the correct defender check. No failed trial was scored.
 
 The reference is [pilot](BAR_REPLAY_PILOT.md) game 8, Armada, rating 20.88 and uncertainty 5.50. Its observed economy was two extractors, four wind, bot lab, wind, two solar, wind and two more extractors. The production prefix was two Fleas, constructor, two Fleas, constructor, three Pawns and two constructors. Our proposed controller splits scouts between two approaches, checks visible workers and extractors, and sends reinforcements. The recorded build order cannot establish the actual routes, assignments or intent. The first two constructors attempt one expansion each, then guard the factory. Later orders continue producing raiders. The engine handles affordability, terrain and construction. Blocked orders can delay expansion. The controller has no general replanning or rebuild algorithm.

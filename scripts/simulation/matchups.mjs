@@ -22,9 +22,9 @@ export function validateOpening(opening, { away, comet, late, flank }) {
 export function validateCalibration({ home, away, flea, args }) {
   const calibrated = args.includes('--calibrated');
   const oneTechnical = args.includes('--one-technical');
-  if (calibrated && (!flea || home !== 'cortex' || !['armada', 'dust'].includes(away) ||
+  if (calibrated && (!flea || home !== 'cortex' || !['armada', 'dust', 'cortex'].includes(away) ||
       args.includes('--no-tower') || args.includes('--adaptive'))) {
-    throw new Error('Calibrated openings require Cortex defending against Armada or Dust on Ravaged Remake.');
+    throw new Error('Calibrated openings require Cortex defending against Armada, Cortex or Dust on Ravaged Remake.');
   }
   if (oneTechnical && (!calibrated || away !== 'dust')) {
     throw new Error('Use --one-technical with --flea --calibrated and Dust attacking.');

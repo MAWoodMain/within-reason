@@ -26,3 +26,8 @@ Run `npm run test:scripts` for the Node tests above and `npm run verify:td -- --
 [normal campaigns](normal-campaign.lua), the [Flea opening](verify-flea.lua) and the
 [scout counter arena](verify-counters.lua). Use [counter-db.mjs](simulation/counter-db.mjs)
 to validate the arena logs and reject repeated trials or mixed revisions.
+
+For [sustained expansion and Technical comparisons](../docs/OPENING_CALIBRATION.md),
+[expansion-targets.mjs](simulation/expansion-targets.mjs) aggregates the private study and
+[calibration.mjs](simulation/calibration.mjs) checks calibrated logs against five-second
+snapshots. Use the Cortex mirror to check stock timings before comparing Dust queues.

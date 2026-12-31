@@ -172,7 +172,8 @@ test('PADL ignores exact repeats and rejects conflicting or unordered evidence',
 test('one Technical needs the calibrated Dust queue and the expansion opponent', () => {
   const trial = { home: 'cortex', away: 'dust', flea: true, args: ['--calibrated', '--one-technical'] };
   assert.deepEqual(validateCalibration(trial), { calibrated: true, oneTechnical: true });
-  for (const change of [{ away: 'armada' }, { home: 'dust' }, { flea: false },
+  assert.equal(validateCalibration({ ...trial, away: 'cortex', args: ['--calibrated'] }).calibrated, true);
+  for (const change of [{ away: 'cortex' }, { away: 'armada' }, { home: 'dust' }, { flea: false },
     { args: ['--one-technical'] }, { args: ['--calibrated', '--adaptive'] }]) {
     assert.throws(() => validateCalibration({ ...trial, ...change }));
   }
@@ -194,6 +195,8 @@ test('calibration keeps missing hits distinct from zero and checks both sides th
   lines.push('WR_FACTIONS flea hit team=1 f=2200', 'WR_FACTIONS PASS flea');
   const log = lines.join('\n');
   const [home, away] = calibrationRows([log]);
+  const mirror = log.replace('cortex dust', 'cortex cortex').replace('faction=dust', 'faction=cortex').replace(' --one-technical', '');
+  assert.equal(calibrationRows([mirror])[1].opening, 'mirror');
   assert.equal(home.hit, null);
   assert.equal(away.opening, 'one');
   assert.equal(away.hit, 110);

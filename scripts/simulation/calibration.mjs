@@ -24,7 +24,9 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
     if (revision !== build) throw new Error('Mixed builds');
     const reverse = Number(args.includes('--reverse'));
     const peace = Number(args.includes('--peace'));
-    const opening = args.includes('armada') ? 'flea' : args.includes('--one-technical') ? 'one' : 'two';
+    const away = args[args.indexOf('--normal-campaign') + 2];
+    const opening = away === 'cortex' ? 'mirror' : away === 'armada' ? 'flea' :
+      args.includes('--one-technical') ? 'one' : 'two';
     const key = [seed, reverse, peace, opening].join(',');
     if (keys.has(key)) throw new Error('Duplicate trial ' + key);
     keys.add(key);
@@ -33,6 +35,7 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
     for (const team of [0, 1]) {
       const own = events.filter(e => Number(e.team) === team);
       const start = own.find(e => e.kind === 'start');
+      if (start?.faction !== (team ? away : 'cortex')) throw new Error('Unexpected faction ' + key);
       const fps = Number(start?.fps);
       const economy = own.filter(e => e.kind === 'economy');
       const state = own.filter(e => e.kind === 'state');
@@ -47,7 +50,8 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
       const row = {
         seed, reverse, peace, opening, team, faction: start.faction,
         observed: +(frames / fps).toFixed(1), recovered: Number(Boolean(legacyEnd)),
-        factory: unit('factory'), armed: unit('scout'), worker: unit('worker'),
+        factory: unit('factory'), armed: unit('scout'), worker: unit('worker'), secondWorker: unit('worker', 2),
+        firstScorpion: start.faction === 'dust' ? unit('raider') : null,
         mex3: unit('mex', 3), mex4: unit('mex', 4), mex5: unit('mex', 5),
         hit: seconds(own.find(e => e.kind === 'hit')),
         economicHit: seconds(own.find(e => e.kind === 'economy-hit')),
@@ -66,6 +70,9 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
         row['armyLost' + t] = own.filter(e => e.kind === 'casualty' && +e.f <= t * fps)
           .reduce((sum, e) => sum + Number(e.metal), 0);
       }
+      const claims = own.filter(e => e.kind === 'claim' && +e.t <= 300);
+      const sites = new Set(claims.map(e => e.dx + ',' + e.dz));
+      row.repeatClaims300 = samples < 60 ? null : claims.length - sites.size;
       rows.push(row);
     }
   }
