@@ -1,0 +1,33 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { Infrastructure } from '../src/orchestrator/infrastructure.js';
+
+it('replays overrides at startup, respects a smaller host and durably resets defaults', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wr-policy-'));
+  const file = join(dir, 'settings.sqlite');
+  const apply = vi.fn();
+  const defaults = { maxGameServers: 5, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60 };
+  const open = (maxGameServers: number) => new Infrastructure(file, { ...defaults, maxGameServers }, apply, Date.now);
+  try {
+    const first = open(5);
+    const settings = { ...defaults, maxGameServers: 3, lobbyIdleTimeoutMinutes: 7 };
+    expect(first.update({ revision: 0, settings }, 'test')).toBe(200);
+    first.close();
+    const limited = open(2);
+    expect(apply).toHaveBeenLastCalledWith({ ...settings, maxGameServers: 2 });
+    expect(limited.snapshot().overrides).toEqual({ maxGameServers: 3, lobbyIdleTimeoutMinutes: 7 });
+    limited.close();
+    const restored = open(5);
+    expect(apply).toHaveBeenLastCalledWith(settings);
+    expect(restored.update({ revision: 1, settings: null }, 'test')).toBe(200);
+    restored.close();
+    const reset = open(5);
+    expect(apply).toHaveBeenLastCalledWith(defaults);
+    expect(reset.snapshot().history[0]).toMatchObject({ revision: 2, before: settings, after: defaults, reset: true });
+    reset.close();
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+});

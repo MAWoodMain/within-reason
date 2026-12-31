@@ -15,6 +15,7 @@ import { createCatalogServices, createMatchServices } from './app/services.js';
 import { registerAdminRoutes } from './archive/adminRoutes.js';
 import { createEmailProvider } from './email/provider.js';
 import { findRepoRoot } from './orchestrator/matchAssets.js';
+import { Infrastructure } from './orchestrator/infrastructure.js';
 import { parseMultiLobbyConfig } from './orchestrator/serverPool.js';
 import { DEFAULT_MAX_AIS_PER_WORKER } from './rooms/roomManager.js';
 import { ROOM_ACCESS_MAX_AGE_MS } from './security/browserSessionStore.js';
@@ -122,6 +123,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const maybeMulter = createReplayUpload(maxUploadBytes);
   const strategyPath = options.strategyDbPath ?? process.env.WITHIN_REASON_STRATEGY_DB_PATH ??
     (process.env.VITEST ? ':memory:' : path.join(path.dirname(matchArchiveService.archiveDir), 'strategies.sqlite'));
+  const { maxGameServers, lobbyIdleTimeoutMinutes, hostDisconnectGraceSeconds } = poolConfig;
+  const infrastructure = new Infrastructure(
+    options.infrastructureDbPath ?? (process.env.VITEST ? ':memory:' :
+      path.join(path.dirname(matchArchiveService.archiveDir), 'infrastructure.sqlite')),
+    { maxGameServers, lobbyIdleTimeoutMinutes, hostDisconnectGraceSeconds },
+    settings => {
+      serverPool.setAdmissionLimit(settings.maxGameServers);
+      roomManager.setLobbyTimeouts(settings.lobbyIdleTimeoutMinutes * 60_000, settings.hostDisconnectGraceSeconds * 1000);
+    },
+    now,
+  );
   const strategies = new StrategyStore(strategyPath);
   const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
     now, serverPool, strategyPath, maintenance: maintenance.locked,
@@ -129,6 +141,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) || !!matchController.getRuntimeInfo?.(room.roomId)),
   });
   const close = startServerLifecycle({
+    infrastructure,
     strategies,
     mutatorService,
     now,
@@ -272,6 +285,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     mapMetadata,
   });
   registerAdminRoutes(app, {
+    infrastructure,
     replayAnalysis,
     metrics,
     maintenance: maintenance.control,

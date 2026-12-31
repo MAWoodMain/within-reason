@@ -215,6 +215,7 @@ describe('Admin API & Player Interview Endpoints', () => {
   });
 
   async function startTestServer(opts?: {
+    maxGameServers?: number;
     now?: () => number;
     adminToken?: string;
     authLockoutThreshold?: number;
@@ -236,6 +237,7 @@ describe('Admin API & Player Interview Endpoints', () => {
     const threshold = opts?.authLockoutThreshold ?? 3;
     const serverApp = createServerApp({
       now: opts?.now,
+      maxGameServers: opts?.maxGameServers,
       hostSecret: 'test-host-secret-123',
       adminToken: opts?.adminToken,
       archiveDir,
@@ -270,6 +272,40 @@ describe('Admin API & Player Interview Endpoints', () => {
       archiveDir,
     };
   }
+
+  it('guards infrastructure writes and drains all occupied slots before admitting more', async () => {
+    const { baseUrl, serverApp } = await startTestServer({ adminToken: 'test-admin', maxGameServers: 3 });
+    const url = baseUrl + '/api/admin/infrastructure';
+    const headers = { Authorization: 'Bearer test-admin', 'Content-Type': 'application/json' };
+    const settings = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 5, hostDisconnectGraceSeconds: 30 };
+    const write = (patch = {}, revision = 0) => fetch(url, {
+      method: 'PUT', headers, body: JSON.stringify({ revision, settings: { ...settings, ...patch } }),
+    });
+    expect((await fetch(url)).status).toBe(401);
+    expect((await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 0, settings }) })).status).toBe(401);
+    for (const patch of [{ maxGameServers: 4 }, { maxGameServers: 0 }, { maxGameServers: 1.5 },
+      { lobbyIdleTimeoutMinutes: 0 }, { hostDisconnectGraceSeconds: 3601 }, { extra: 1 }]) {
+      expect((await write(patch)).status).toBe(400);
+    }
+    const pool = serverApp.serverPool;
+    const low = pool.reserve('low')!;
+    const mid = pool.reserve('mid')!;
+    const high = pool.reserve('high')!;
+    const result = await (await write()).json();
+    expect(result).toMatchObject({ revision: 1, settings, capacity: { inUse: 3, available: 0 } });
+    expect(result.history).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain('test-admin');
+    expect((await write()).status).toBe(409);
+    low.release();
+    expect(pool.reserve('waiting')).toBeNull();
+    mid.release();
+    expect(pool.reserve('waiting')?.port).toBe(low.port);
+    expect(pool.getReservation('high')?.attemptId).toBe(high.attemptId);
+    expect((await write({ maxGameServers: 3 }, 1)).status).toBe(200);
+    expect(pool.reserve('next')?.port).toBe(mid.port);
+    expect((await (await fetch(url, { headers })).json()).history).toHaveLength(2);
+  });
 
   it('requires an idle interval, serializes admission and expires a lost update lease', async () => {
     let time = Date.now();

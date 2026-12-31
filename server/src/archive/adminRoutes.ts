@@ -76,6 +76,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 export interface AdminRoutesDeps {
   replayAnalysis?: express.Router;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
+  infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;
   maintenance: import('express').RequestHandler;
   adminToken: string;
   diagnosticsToken?: string;
@@ -932,6 +933,36 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
   };
 
   adminRouter.use(requireAdminAuth);
+  const systemStats = () => ({
+    cpuCount: os.cpus().length,
+    loadAvg1m: os.loadavg()[0] ?? 0,
+    totalMemBytes: os.totalmem(),
+    freeMemBytes: os.freemem(),
+    processRssBytes: process.memoryUsage().rss,
+    replayBufferBytes: roomManager.getReplayMemoryBytes(),
+  });
+  const infrastructureStatus = () => ({
+    ...deps.infrastructure.snapshot(), system: systemStats(), capacity: serverPool.getCapacity(),
+  });
+  adminRouter.get('/infrastructure', (_req, res) => {
+    res.json(infrastructureStatus());
+  });
+  adminRouter.put('/infrastructure', (req, res) => {
+    if (!req.is('application/json')) {
+      res.sendStatus(415);
+      return;
+    }
+    const actor = extractBearerHeader(req).present ? 'Admin token' : deps.accounts?.current(req);
+    const status = deps.infrastructure.update(req.body,
+      typeof actor === 'string' ? actor : actor?.admin ? actor.id : 'Admin session');
+    if (status === 409) {
+      res.status(status).json({ message: 'Settings changed. Reload before saving.' });
+    } else if (status === 400) {
+      res.status(status).json({ message: 'Check the capacity and timeout ranges.' });
+    } else {
+      res.json(infrastructureStatus());
+    }
+  });
   if (deps.replayAnalysis) adminRouter.use('/replay-analysis', deps.replayAnalysis);
   const checkVersion = createVersionCheck();
   adminRouter.get('/version', async (_req, res) => {
@@ -1285,14 +1316,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
 
         const payload: AdminLiveRoomsResponse = {
           capacity: serverPool.getCapacity(),
-          system: {
-            cpuCount: os.cpus().length,
-            loadAvg1m: os.loadavg()[0] ?? 0,
-            totalMemBytes: os.totalmem(),
-            freeMemBytes: os.freemem(),
-            processRssBytes: process.memoryUsage().rss,
-            replayBufferBytes: roomManager.getReplayMemoryBytes(),
-          },
+          system: systemStats(),
           rooms,
         };
         res.json(payload);

@@ -266,3 +266,32 @@ export interface AdminLiveRoomsResponse {
   system: AdminSystemStats;
   rooms: AdminLiveRoomSummary[];
 }
+
+export interface RuntimeSettings {
+  maxGameServers: number;
+  lobbyIdleTimeoutMinutes: number;
+  hostDisconnectGraceSeconds: number;
+}
+
+export interface InfrastructureChange {
+  revision: number;
+  // null removes all overrides and resumes following host defaults.
+  settings: RuntimeSettings | null;
+}
+
+export interface InfrastructureStatus {
+  revision: number;
+  defaults: RuntimeSettings;
+  settings: RuntimeSettings;
+  overrides: Partial<RuntimeSettings>;
+  capacity: ServerCapacityInfo;
+  system: AdminSystemStats;
+  history: Array<{
+    revision: number;
+    at: number;
+    actor: string;
+    before: RuntimeSettings;
+    after: RuntimeSettings;
+    reset: boolean;
+  }>;
+}

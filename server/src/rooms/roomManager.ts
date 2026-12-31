@@ -236,8 +236,8 @@ function matchStatusToPublicStatus(status: MatchStatus): PublicRoomStatus {
 export class RoomManager {
   private readonly rooms = new Map<string, InternalRoom>();
   private readonly now: () => number;
-  private readonly hostDisconnectGraceMs: number;
-  private readonly lobbyIdleTimeoutMs: number;
+  private hostDisconnectGraceMs: number;
+  private lobbyIdleTimeoutMs: number;
   private readonly roomAccessMaxAgeMs: number;
   private readonly onRoomStateChanged?: (roomId: string, state: RoomState) => void;
   private readonly onAfkWarning?: RoomManagerOptions['onAfkWarning'];
@@ -346,6 +346,12 @@ export class RoomManager {
     this.clearIdleTimer(room);
     clearTimeout(room.afkTimer);
     this.rooms.delete(roomId);
+  }
+
+  // Keep deadlines already promised to disconnected hosts and idle rooms.
+  setLobbyTimeouts(idleMs: number, graceMs: number): void {
+    this.lobbyIdleTimeoutMs = idleMs;
+    this.hostDisconnectGraceMs = graceMs;
   }
 
   dispose(): void {

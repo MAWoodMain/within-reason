@@ -137,7 +137,7 @@ interface InternalReservation {
 
 export class ServerPool {
   private readonly basePort: number;
-  private readonly maxGameServers: number;
+  private admissionLimit: number;
   private readonly maxPort: number;
   // Even a short-lived reservation between two worker polls invalidates its lease.
   private starts = 0;
@@ -150,7 +150,14 @@ export class ServerPool {
   constructor(basePort: number, maxGameServers: number) {
     this.maxPort = validatePortPoolRange(basePort, maxGameServers);
     this.basePort = basePort;
-    this.maxGameServers = maxGameServers;
+    this.admissionLimit = maxGameServers;
+  }
+
+  setAdmissionLimit(limit: number): void {
+    if (!Number.isInteger(limit) || limit < 1 || limit > this.maxPort - this.basePort + 1) {
+      throw new RangeError('Admission limit outside configured UDP range');
+    }
+    this.admissionLimit = limit;
   }
 
   /**
@@ -167,6 +174,8 @@ export class ServerPool {
       throw new Error('ROOM_ALREADY_RESERVED');
     }
 
+    // Count all outstanding attempts, including leases on higher ports.
+    if (this.byPort.size >= this.admissionLimit) return null;
     let chosenPort: number | null = null;
     for (let port = this.basePort; port <= this.maxPort; port += 1) {
       if (!this.byPort.has(port)) {
@@ -240,9 +249,9 @@ export class ServerPool {
   getCapacity(): ServerCapacityInfo {
     const inUse = this.byPort.size;
     return {
-      total: this.maxGameServers,
+      total: Math.max(inUse, this.admissionLimit),
       inUse,
-      available: Math.max(0, this.maxGameServers - inUse),
+      available: Math.max(0, this.admissionLimit - inUse),
       basePort: this.basePort,
       maxPort: this.maxPort,
     };
