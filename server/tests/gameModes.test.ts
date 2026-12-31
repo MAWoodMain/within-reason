@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CUSTOM_GAME_MODES,
   GAME_MODES,
+  HOSTABLE_GAME_MODES,
+  isHostableGameMode,
   LAST_TOLL_COMMANDER_ID,
   TIER_START_LOCKED_MODES,
   isCustomGameMode,
@@ -34,6 +36,14 @@ describe('shared game mode definitions', () => {
     expect(modeForPack('unregistered-pack')).toBeUndefined();
     expect(isCustomGameMode('resume')).toBe(false);
     expect(isCustomGameMode('constructor')).toBe(false);
+  });
+
+  it('keeps retired modes readable while restricting hosting to the active list', () => {
+    expect(isCustomGameMode('rtd')).toBe(true);
+    expect(HOSTABLE_GAME_MODES).toEqual(CUSTOM_GAME_MODES.filter(mode => mode !== 'rtd'));
+    expect(CUSTOM_GAME_MODES.filter(isHostableGameMode)).toEqual(HOSTABLE_GAME_MODES);
+    expect(isHostableGameMode('constructor')).toBe(false);
+    expect(isHostableGameMode(null)).toBe(false);
   });
 
   it('keeps lobby permissions independent of unit manifests', () => {

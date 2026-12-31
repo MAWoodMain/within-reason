@@ -49,6 +49,18 @@ function lobby(players = 1, style = 'coop'): RoomState {
 const radios = (root: HTMLElement) => findNodes(root, n => n.attrs.type === 'radio');
 
 describe('Reverse Tower Defense', () => {
+  it('fills missing settings without replacing a saved choice', () => {
+    const { root } = createFakeDom();
+    const state = lobby();
+    state.customLobby!.modOptions = { rtd_difficulty: 'easy' };
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: vi.fn(), onUpdateCustomConfig: vi.fn(),
+    });
+    panel.render(state, false, false);
+    expect(findNodes(root, n => n.attrs.type === 'radio' && n.checked).map(n => n.value))
+      .toEqual(['coop', 'easy', '6']);
+  });
+
   it('skips the disabled mode in Create Lobby and its keyboard navigation', () => {
     const { root } = createFakeDom();
     new CreateRoomView(root, {

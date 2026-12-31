@@ -1,4 +1,4 @@
-import { RTD_STYLES, RTD_DIFFICULTIES, RTD_LENGTHS, RTD_MAP_NAME, TD_MAP_FILE_NAME } from '@within-reason/shared';
+import { RTD_DEFAULT_MOD_OPTIONS, RTD_STYLES, RTD_DIFFICULTIES, RTD_LENGTHS, RTD_MAP_NAME, TD_MAP_FILE_NAME } from '@within-reason/shared';
 import { type CustomConfigPatch, RoomError } from './roomModel.js';
 
 const RTD_LOCKED_OPTIONS = {
@@ -15,9 +15,9 @@ export function applyRtdRules(options: Record<string, string>): Record<string, s
     rtd_difficulty: RTD_DIFFICULTIES,
     rtd_length: RTD_LENGTHS,
   };
-  options.rtd_style ??= 'coop';
-  options.rtd_difficulty ??= 'normal';
-  options.rtd_length ??= '6';
+  options.rtd_style ??= RTD_DEFAULT_MOD_OPTIONS.rtd_style;
+  options.rtd_difficulty ??= RTD_DEFAULT_MOD_OPTIONS.rtd_difficulty;
+  options.rtd_length ??= RTD_DEFAULT_MOD_OPTIONS.rtd_length;
   for (const [key, value] of Object.entries(options)) {
     if (Object.hasOwn(RTD_LOCKED_OPTIONS, key)) continue;
     if (!Object.hasOwn(choices, key) || !choices[key].includes(value)) {

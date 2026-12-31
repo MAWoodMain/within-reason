@@ -1,5 +1,6 @@
 import {
   isUnitEnabledForMode,
+  MOBA_SETTING_FALLBACKS,
   parseTdCsvList,
   TD_BUILTIN_TOWERS,
   TD_DEFAULT_MOD_OPTIONS,
@@ -233,7 +234,7 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     min: 500,
     max: 3000,
     step: 100,
-    default: '1000',
+    default: MOBA_SETTING_FALLBACKS.startmetal,
   },
   {
     key: 'moba_passive_metal',
@@ -243,14 +244,14 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     min: 0,
     max: 15,
     step: 1,
-    default: '4',
+    default: MOBA_SETTING_FALLBACKS.moba_passive_metal,
   },
   {
     key: 'moba_wave_interval',
     label: 'Minion Wave Interval',
     desc: 'Time between lane minion wave spawns across Top, Mid, and Bot.',
     type: 'list',
-    default: '30',
+    default: MOBA_SETTING_FALLBACKS.moba_wave_interval,
     items: [
       { key: '20', label: '20s (Fast)' },
       { key: '30', label: '30s (Classic)' },
@@ -265,7 +266,7 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     min: 0.5,
     max: 2.0,
     step: 0.1,
-    default: '1.0',
+    default: MOBA_SETTING_FALLBACKS.moba_respawn_scale,
   },
   {
     key: 'moba_tower_scale',
@@ -275,14 +276,14 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     min: 0.5,
     max: 2.0,
     step: 0.1,
-    default: '1.0',
+    default: MOBA_SETTING_FALLBACKS.moba_tower_scale,
   },
   {
     key: 'moba_buff_duration',
     label: 'Jungle Buff Duration',
     desc: 'Duration of neutral jungle camp, Dragon, and Baron buffs.',
     type: 'list',
-    default: '120',
+    default: MOBA_SETTING_FALLBACKS.moba_buff_duration,
     items: [
       { key: '60', label: '1:00' },
       { key: '120', label: '2:00 (Classic)' },
@@ -295,7 +296,7 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     label: 'Commander Mode',
     desc: 'Allow standard RTS factories alongside commanders, or restrict players to Hero-Only.',
     type: 'list',
-    default: 'standard',
+    default: MOBA_SETTING_FALLBACKS.moba_commander_mode,
     items: [
       { key: 'standard', label: 'Standard RTS + Commander' },
       { key: 'hero_only', label: 'Hero-Only (No Factories)' },
@@ -306,7 +307,7 @@ export const MOBA_MATCH_SETTINGS_SCHEMA: readonly MobaMatchSettingSchema[] = [
     label: 'Early Turret Plating',
     desc: 'Fortifies outer turrets with bonus early-game armor plating.',
     type: 'bool',
-    default: '1',
+    default: MOBA_SETTING_FALLBACKS.moba_turret_plating,
   },
 ] as const;
 

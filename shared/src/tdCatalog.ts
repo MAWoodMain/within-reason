@@ -753,3 +753,8 @@ export const RTD_MAX_PLAYERS = 4;
 export const RTD_STYLES = ['coop', 'versus'] as const;
 export const RTD_DIFFICULTIES = ['easy', 'normal', 'hard'] as const;
 export const RTD_LENGTHS = ['6', '10', 'endless'] as const;
+export const RTD_DEFAULT_MOD_OPTIONS = Object.freeze({
+  rtd_style: 'coop',
+  rtd_difficulty: 'normal',
+  rtd_length: '6',
+} satisfies Record<string, string>);

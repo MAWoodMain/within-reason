@@ -1,4 +1,4 @@
-import { GLASSWAKE_DIFFICULTIES, GLASSWAKE_WAVES } from '@within-reason/shared';
+import { GLASSWAKE_DEFAULT_MOD_OPTIONS, GLASSWAKE_DIFFICULTIES, GLASSWAKE_WAVES } from '@within-reason/shared';
 
 import { units } from '../../../mutators/glasswake/language/en/zzz_gw_units.json';
 import bell from '../../../mutators/glasswake/unitpics/zzz_gw_bell.png';
@@ -38,7 +38,7 @@ export function glasswakeSettings(
   locked: boolean,
   onChange: (key: string, value: string) => void,
 ): HTMLElement {
-  function setting(key: string, label: string, choices: readonly string[], fallback: string) {
+  function setting(key: keyof typeof GLASSWAKE_DEFAULT_MOD_OPTIONS, label: string, choices: readonly string[]) {
     const select = el('select', {
       className: 'input input-sm',
       attrs: { id: key, ...(locked ? { disabled: '' } : {}) },
@@ -50,7 +50,7 @@ export function glasswakeSettings(
       });
       select.append(option);
     }
-    select.value = options[key] ?? fallback;
+    select.value = options[key] ?? GLASSWAKE_DEFAULT_MOD_OPTIONS[key];
     if (!locked) select.addEventListener('change', () => onChange(key, select.value));
     return el('label', { className: 'startpos-field', attrs: { for: key } },
       el('span', { className: 'field-label-inline', text: label }), select);
@@ -62,8 +62,8 @@ export function glasswakeSettings(
   },
     el('div', { className: 'gw-settings-header' },
       el('h2', { className: 'panel-title', text: 'Glasswake', attrs: { id: 'modoptions-heading' } }),
-      setting('gw_difficulty', 'Difficulty', GLASSWAKE_DIFFICULTIES, 'surge'),
-      setting('gw_waves', 'Waves', GLASSWAKE_WAVES, '10'),
+      setting('gw_difficulty', 'Difficulty', GLASSWAKE_DIFFICULTIES),
+      setting('gw_waves', 'Waves', GLASSWAKE_WAVES),
     ),
     el('h3', { className: 'block-title', text: 'Swarm field guide' }),
     el('ul', { className: 'gw-threats' },

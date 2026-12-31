@@ -1,4 +1,5 @@
 import {
+  RTD_DEFAULT_MOD_OPTIONS,
   RTD_DIFFICULTIES,
   RTD_LENGTHS,
   RTD_MAP_NAME,
@@ -9,7 +10,7 @@ import {
 import { el } from '../dom.js';
 import '../reverse-td.css';
 
-export const rtdDefaults = { rtd_style: 'coop', rtd_difficulty: 'normal', rtd_length: '6' };
+export const rtdDefaults = RTD_DEFAULT_MOD_OPTIONS;
 
 const fields = [
   ['rtd_style', 'Play style', RTD_STYLES],

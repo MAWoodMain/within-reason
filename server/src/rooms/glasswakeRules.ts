@@ -1,4 +1,4 @@
-import { isFactionCommander, GLASSWAKE_DIFFICULTIES, GLASSWAKE_WAVES } from '@within-reason/shared';
+import { GLASSWAKE_DEFAULT_MOD_OPTIONS, isFactionCommander, GLASSWAKE_DIFFICULTIES, GLASSWAKE_WAVES } from '@within-reason/shared';
 import { type CustomConfigPatch, RoomError } from './roomModel.js';
 
 export const GLASSWAKE_MAP_NAME = 'Comet Catcher Remake 1.8';
@@ -16,8 +16,8 @@ export function applyGlasswakeRules(options: Record<string, string>): Record<str
       throw new RoomError('GLASSWAKE_LOCKED', 'Glasswake only supports wave count and difficulty settings');
     }
   }
-  options.gw_waves ??= '10';
-  options.gw_difficulty ??= 'surge';
+  options.gw_waves ??= GLASSWAKE_DEFAULT_MOD_OPTIONS.gw_waves;
+  options.gw_difficulty ??= GLASSWAKE_DEFAULT_MOD_OPTIONS.gw_difficulty;
   if (!GLASSWAKE_WAVES.some((count) => count === options.gw_waves)) {
     throw new RoomError('GLASSWAKE_LOCKED', `Choose a Glasswake wave count of ${GLASSWAKE_WAVES.join(', ')}`);
   }

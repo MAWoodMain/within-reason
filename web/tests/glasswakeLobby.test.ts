@@ -50,6 +50,18 @@ function lobby(defenders = 1): RoomState {
 }
 
 describe('Glasswake co-op lobby', () => {
+  it('fills missing settings without replacing a saved choice', () => {
+    const { root } = createFakeDom();
+    const state = lobby();
+    state.customLobby!.modOptions = { gw_waves: '6' };
+    const panel = new ModOptionsPanel(root, {
+      onSetModOptions: vi.fn(), onUpdateCustomConfig: vi.fn(),
+    });
+    panel.render(state, false, false);
+    expect(findNodes(root, n => n.tagName === 'SELECT').map(n => n.value))
+      .toEqual(['surge', '6']);
+  });
+
   it('submits only the selected survival options and enters the new room', async () => {
     const { root } = createFakeDom();
     const state = lobby();
