@@ -1,0 +1,68 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MapCache, parseCatalogue } from '../src/strategy/mapCache.js';
+
+const entry = {fileName:'test_v1.sd7',springName:'Test V1',md5:createHash('md5').update('archive').digest('hex')};
+let root:string, cache:MapCache;
+beforeEach(() => { root = mkdtempSync(join(tmpdir(),'wr-maps-')); });
+afterEach(() => {
+  cache?.close();
+  vi.unstubAllGlobals();
+  rmSync(root,{recursive:true,force:true});
+});
+
+it('rejects traversal, ambiguous filenames and invalid content addresses',()=>{
+  for (const fileName of ['../map.sd7','maps/a.sdz','map.sd7?','map.zip']) {
+    expect(()=>parseCatalogue([{...entry,fileName}])).toThrow();
+  }
+  expect(()=>parseCatalogue([entry,entry])).toThrow();
+  expect(()=>parseCatalogue([{...entry,md5:'bad'}])).toThrow();
+});
+
+it('opts in, ignores remote URLs, verifies on restart and retains files when disabled',async()=>{
+  const fetch = vi.fn(async (url:string) => url.endsWith('.json') ?
+    Response.json([{...entry,downloadURL:'https://example.org/bad'}]) : new Response('archive'));
+  vi.stubGlobal('fetch',fetch);
+  cache = new MapCache(root,()=>false);
+  expect(fetch).not.toHaveBeenCalled();
+  cache.configure(true);
+  await vi.waitFor(()=>expect(cache.status.phase).toBe('complete'));
+  expect(fetch.mock.calls[1][0]).toBe('https://files-cdn.beyondallreason.dev/file/'+entry.md5+'/'+entry.fileName);
+  const archive = join(root,'maps',entry.fileName);
+  expect(cache.file(entry.springName)).toBe(archive);
+  cache.close();
+  cache = new MapCache(root,()=>false);
+  await vi.waitFor(()=>expect(cache.status.bytes).toBe(7));
+  expect(fetch).toHaveBeenCalledTimes(3);
+  cache.configure(false);
+  expect(cache.file(entry.springName)).toBeUndefined();
+  expect(readFileSync(archive,'utf8')).toBe('archive');
+});
+
+it('rejects corrupt downloads and preserves existing conflicts',async()=>{
+  vi.stubGlobal('fetch',async (url:string)=>url.endsWith('.json') ? Response.json([entry]) : new Response('bad'));
+  cache = new MapCache(root,()=>false);
+  cache.configure(true);
+  await vi.waitFor(()=>expect(cache.status.failed).toBe(1));
+  expect(readdirSync(join(root,'maps'))).toEqual([]);
+  expect(readdirSync(root).some(name=>name.startsWith('.preload-') && name !== '.preload-live-maps')).toBe(false);
+  const file=join(root,'maps',entry.fileName);
+  writeFileSync(file,'other');
+  cache.configure(true);
+  await vi.waitFor(()=>expect(cache.status.phase).toBe('retry pending'));
+  expect(readFileSync(file,'utf8')).toBe('other');
+  expect(cache.file(entry.springName)).toBeUndefined();
+});
+
+it('waits behind a live game and cancels without starting a download',()=>{
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch',fetch);
+  cache = new MapCache(root,()=>true);
+  cache.configure(true);
+  expect(cache.status.phase).toBe('waiting for idle');
+  cache.configure(false);
+  expect(fetch).not.toHaveBeenCalled();
+});

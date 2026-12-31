@@ -1,4 +1,7 @@
-import { statfsSync } from 'node:fs';
+import { MapCache } from './mapCache.js';
+import { open } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { constants, statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import express from 'express';
@@ -12,6 +15,8 @@ export interface ServiceEnvironment {
   now: () => number;
   serverPool: ServerPool;
   strategyPath: string;
+  cacheDir: string;
+  onClose: (handler:()=>void)=>void;
   maintenance: () => boolean;
   busy: () => boolean;
 }
@@ -89,6 +94,8 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
   const queue = new ReplayScheduler(store.db, env.now);
   const check = admission(env);
   const summary = librarySummary(store);
+  const maps = new MapCache(env.cacheDir, () => !!check());
+  env.onClose(() => maps.close());
   function gate() {
     const reason = configured ? check() : 'unconfigured';
     if (reason) queue.interrupt();
@@ -98,7 +105,7 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
     const reason = gate();
     const state = queue.status();
     const blocked = configured && !state.settings.enabled ? 'disabled' : reason;
-    return { ...state, blocked, now: env.now(), library: summary() };
+    return { ...state, blocked, now: env.now(), library: summary(), mapCache: maps.status };
   }
   admin.use((req, res, next) => {
     res.set('Cache-Control', 'no-store');
@@ -115,6 +122,13 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
     queue.configure(req.body);
     res.json(status());
   });
+  admin.put('/map-cache', (req,res) => {
+    if (typeof req.body?.enabled !== 'boolean' || Object.keys(req.body).length !== 1) {
+      throw new StrategyStoreError(400, 'Expected only the map cache switch.');
+    }
+    maps.configure(req.body.enabled);
+    res.json(status());
+  });
   admin.post('/scan', (_req, res) => {
     queue.scan();
     res.json(status());
@@ -129,7 +143,23 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
     const bytes = req.body?.storageBytes;
     if (reason) queue.seen(bytes);
     const job = reason ? null : queue.claim(bytes);
-    res.json({ job, reason: reason ?? (job ? 'assigned' : 'idle'), pollSeconds: 15 });
+    const map = maps.status.enabled && job?.kind === 'observe' && queue.candidate(job.lease)?.map;
+    res.json({ job, ...(map && maps.file(map) ? {cachedMap:map} : {}), reason: reason ?? (job ? 'assigned' : 'idle'), pollSeconds: 15 });
+  });
+  // Only the current lease can retrieve its own verified archive.
+  worker.post('/map', async (req,res) => {
+    const candidate = !gate() && queue.candidate(req.body?.lease);
+    const file = candidate && maps.file(candidate.map);
+    if (!file) return res.sendStatus(404);
+    const archive = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = await archive.stat();
+      if (!stat.isFile() || stat.size > 256 * 1024 ** 2) return res.sendStatus(404);
+      res.type('application/octet-stream').set('Content-Length',String(stat.size));
+      await pipeline(archive.createReadStream(),res);
+    } finally {
+      await archive.close();
+    }
   });
   worker.post('/heartbeat', (req, res) => {
     res.json({ active: !gate() && queue.heartbeat(req.body?.lease) });

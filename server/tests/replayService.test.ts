@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { createServerApp, type ServerApp } from '../src/index.js';
 import { fixture } from './fixtures/strategy.js';
 
@@ -120,4 +120,44 @@ it('idle polling cannot prevent maintenance or continue work through a deploymen
   expect(lock.status).toBe(200);
   expect((await worker('heartbeat',{lease:job.lease})).status).toBe(503);
   expect(await (await admin()).json()).toMatchObject({blocked:'maintenance',active:null});
+});
+
+it('requires administrator access and a current worker lease for cached maps',async()=>{
+  await start();
+  const job = await queue();
+  const toggle = (token:string,body:unknown) => fetch(base+'admin/replay-analysis/map-cache',{
+    method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),
+  });
+  expect((await toggle(replayImportToken,{enabled:true})).ok).toBe(false);
+  expect((await toggle(adminToken,{enabled:true,url:'https://example.org'})).status).toBe(400);
+  expect((await toggle(adminToken,{enabled:false})).status).toBe(200);
+  expect((await worker('map',{lease:job.lease},adminToken)).status).toBe(401);
+  expect((await worker('map',{lease:'invalid'})).status).toBe(404);
+  expect((await worker('map',{lease:job.lease})).status).toBe(404);
+  expect((await worker('heartbeat',{lease:job.lease})).status).toBe(200);
+});
+
+it('serves the assigned verified archive and rejects stale leases',async()=>{
+  await start();
+  const job = await queue();
+  const network = globalThis.fetch;
+  const entry = {fileName:'ravaged.sd7',springName:candidate.map,md5:createHash('md5').update('archive').digest('hex')};
+  vi.stubGlobal('fetch',async (url:string,init:RequestInit)=>{
+    if (url.startsWith('https://maps-metadata.')) return Response.json([entry]);
+    if (url.startsWith('https://files-cdn.')) return new Response('archive');
+    return network(url,init);
+  });
+  try {
+    const res = await fetch(base+'admin/replay-analysis/map-cache',{
+      method:'PUT',headers:{authorization:'Bearer '+adminToken,'content-type':'application/json'},
+      body:JSON.stringify({enabled:true}),
+    });
+    expect(res.ok).toBe(true);
+    await vi.waitFor(async()=>expect((await (await admin()).json() as ReplayServiceStatus).mapCache?.ready).toBe(1));
+    expect((await worker('map',{lease:'other'})).status).toBe(404);
+    const reply = await worker('map',{lease:job.lease});
+    expect(await reply.text()).toBe('archive');
+    now += 60000;
+    expect((await worker('map',{lease:job.lease})).status).toBe(404);
+  } finally { vi.unstubAllGlobals(); }
 });

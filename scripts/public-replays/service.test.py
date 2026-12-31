@@ -29,6 +29,27 @@ class WorkerTests(unittest.TestCase):
         self.free.start()
         self.addCleanup(self.free.stop)
 
+    def test_map_cache_requires_reviewed_content_and_never_sends_a_filename(self):
+        name = 'Otago 1.43'
+        server = service.Server('http://127.0.0.1:9999/', 'x'*32)
+        target = self.root / 'public-maps' / 'otago_1.43.sd7'
+        response = Mock(status=200)
+        response.headers.get_content_type.return_value = 'application/octet-stream'
+        response.read1.side_effect = [b'bad', b'', b'archive', b'']
+        digest = service.hashlib.sha256(b'archive').hexdigest()
+        with patch('service.SANDBOX',self.root), patch.dict(service.MAP_SETTINGS,{name:{'sha256':digest}}), \
+                patch.object(server.client,'open') as send:
+            send.return_value.__enter__.return_value = response
+            service.fetch_cached_map(server,'lease','../bad',self.stop)
+            send.assert_not_called()
+            service.fetch_cached_map(server,'lease',name,self.stop)
+            self.assertFalse(target.exists())
+            service.fetch_cached_map(server,'lease',name,self.stop)
+            self.assertEqual(target.read_bytes(),b'archive')
+            self.assertEqual(service.json.loads(send.call_args.args[0].data),{'lease':'lease'})
+            service.fetch_cached_map(server,'lease',name,self.stop)
+            self.assertEqual(send.call_count,2)
+
     def test_blocked_server_never_starts_work(self):
         self.server.post.return_value = dict(job=None, reason='live', pollSeconds=30)
         with patch('service.run_group') as run:

@@ -45,6 +45,7 @@ export interface ReplayQueueStatus {
 export interface ReplayServiceStatus extends ReplayQueueStatus {
   now: number;
   blocked: 'unconfigured' | 'disabled' | 'live' | 'cooldown' | 'maintenance' | 'capacity' | null;
+  mapCache?: {enabled:boolean; total:number; ready:number; failed:number; bytes:number; phase:string};
   library: {
     games: number;
     bytes: number;

@@ -192,6 +192,7 @@ function hasMapAsset(dir: string, mapName: string): boolean {
     return false;
   }
   const wantNorm = normalizeAssetName(mapName);
+  const catalogueStem = wantNorm.replaceAll("'", '_');
   const mapsDir = path.join(dir, 'maps');
   if (fs.existsSync(mapsDir)) {
     try {
@@ -204,7 +205,7 @@ function hasMapAsset(dir: string, mapName: string): boolean {
           continue;
         }
         const stem = entry.name.slice(0, entry.name.length - ext.length);
-        if (stem === mapName || normalizeAssetName(stem) === wantNorm) {
+        if (stem === mapName || normalizeAssetName(stem) === wantNorm || stem.toLowerCase() === catalogueStem) {
           return true;
         }
       }

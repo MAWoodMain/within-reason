@@ -108,3 +108,21 @@ describe('replay analysis administration', () => {
     expect(expire).not.toHaveBeenCalled();
   });
 });
+
+it('preloads maps independently of replay collection settings',async()=>{
+  createFakeDom();
+  const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => respond({
+    ...status,mapCache:{enabled:init?.method==='PUT',ready:12,total:229,bytes:2048,failed:0,phase:'preloading'},
+  }));
+  vi.stubGlobal('fetch',fetch);
+  const panel = new ReplayAnalysis(vi.fn());
+  try {
+    await flushMicrotasks();
+    expect(collectText(panel.root as unknown as FakeNode)).toContain('12 / 229');
+    button(panel.root,'Preload all maps').click();
+    await flushMicrotasks();
+    expect(fetch).toHaveBeenLastCalledWith('/api/admin/replay-analysis/map-cache',
+      expect.objectContaining({method:'PUT',body:'{"enabled":true}'}));
+    expect(button(panel.root,'Stop preloading')).toBeDefined();
+  } finally { panel.destroy(); }
+});

@@ -1,6 +1,7 @@
 """POSIX worker for one server-issued public replay lease at a time. Run on a dedicated host."""
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -17,7 +18,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from discover import NoRedirect, SANDBOX
+from discover import MAP_SETTINGS, NoRedirect, SANDBOX
 
 ROOT = SANDBOX / 'autonomous'
 HEARTBEAT = 3
@@ -88,6 +89,46 @@ def check_active(server, lease):
     check.join(5)
     if active != [True]:
         raise Revoked
+
+
+def fetch_cached_map(server, lease, name, stop):
+    """Keep credentials in the parent. Cache misses fall back to the existing CDN path."""
+    if not isinstance(name, str) or name not in MAP_SETTINGS:
+        return
+    folder = SANDBOX / 'public-maps'
+    target = folder / (name.lower().replace(' ', '_') + '.sd7')
+    if target.exists():
+        return
+    req = Request(server.url + 'map', data=json.dumps({'lease': lease}).encode(),
+                  headers={'Authorization': server.auth, 'Content-Type': 'application/json'})
+    try:
+        folder.mkdir(exist_ok=True, mode=0o700)
+        with server.client.open(req, timeout=6) as reply, tempfile.TemporaryDirectory(dir=folder) as tmp:
+            if reply.status != 200 or reply.headers.get_content_type() != 'application/octet-stream':
+                return
+            archive = Path(tmp) / 'archive'
+            digest = hashlib.sha256()
+            size = 0
+            started = last = time.monotonic()
+            with archive.open('xb') as out:
+                while chunk := reply.read1(256 * 1024):
+                    size += len(chunk)
+                    now = time.monotonic()
+                    if size > 256 * 1024**2 or now - started > 180:
+                        return
+                    if stop.is_set():
+                        raise Revoked
+                    if now - last >= HEARTBEAT:
+                        check_active(server, lease)
+                        last = now
+                    digest.update(chunk)
+                    out.write(chunk)
+            if digest.hexdigest() == MAP_SETTINGS[name]['sha256']:
+                archive.replace(target)
+    except HTTPError as error:
+        error.close()
+    except (OSError, ValueError):
+        pass
 
 
 def child(work):
@@ -175,6 +216,8 @@ def cycle(server, root, stop):
     if job['kind'] not in ('discover', 'observe'):
         raise ValueError('Unknown job')
     lease = job['lease']
+    if job['kind'] == 'observe' and claim.get('cachedMap'):
+        fetch_cached_map(server, lease, claim['cachedMap'], stop)
     with tempfile.TemporaryDirectory(dir=root, prefix='lease-') as directory:
         work = Path(directory)
         result = run_group(work, job, server, stop)

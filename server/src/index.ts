@@ -16,7 +16,7 @@ import { createLobby } from './app/lobby.js';
 import { createCatalogServices, createMatchServices } from './app/services.js';
 import { registerAdminRoutes } from './archive/adminRoutes.js';
 import { createEmailProvider } from './email/provider.js';
-import { findRepoRoot } from './orchestrator/matchAssets.js';
+import { findRepoRoot, resolveDefaultAssetCacheDir } from './orchestrator/matchAssets.js';
 import { existsSync, writeFileSync } from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Resilience } from './orchestrator/resilience.js';
@@ -162,6 +162,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
   const strategies = new StrategyStore(strategyPath);
   const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
+    cacheDir: options.assetCacheDir?.trim() || options.matchRunnerOptions?.assetCacheDir?.trim() || resolveDefaultAssetCacheDir(),
+    onClose: handler => server.once('close', handler),
     now, serverPool, strategyPath, maintenance: maintenance.locked,
     busy: () => roomManager.getAdminRoomSnapshots().some(room =>
       room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) || !!matchController.getRuntimeInfo?.(room.roomId)),

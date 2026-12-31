@@ -995,17 +995,18 @@ export async function fetchAdminVersion(): Promise<AdminDeploymentVersion> {
 
 export async function adminReplayAnalysis(
   signal: AbortSignal,
-  change?: ReplaySettings | 'scan',
+  change?: ReplaySettings | 'scan' | {preload:boolean},
 ): Promise<ReplayServiceStatus> {
   const scan = change === 'scan';
-  const response = await fetch('/api/admin/replay-analysis' + (scan ? '/scan' : ''), {
+  const cache = typeof change === 'object' && 'preload' in change;
+  const response = await fetch('/api/admin/replay-analysis' + (scan ? '/scan' : cache ? '/map-cache' : ''), {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
     method: scan ? 'POST' : change ? 'PUT' : 'GET',
     ...(change && {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(scan ? {} : change),
+      body: JSON.stringify(scan ? {} : cache ? {enabled:change.preload} : change),
     }),
   });
   return parseJsonResponse<ReplayServiceStatus>(response);
