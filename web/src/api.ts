@@ -33,6 +33,8 @@ import type {
   MutatorCatalogResponse,
   PublicRoomsListResponse,
   ReplayPreviewData,
+  ReplayServiceStatus,
+  ReplaySettings,
   RoomState,
   ServerCapacityInfo,
   ServerWsMessage,
@@ -987,6 +989,24 @@ export async function adminLogout(): Promise<{ ok: boolean }> {
 export async function fetchAdminVersion(): Promise<AdminDeploymentVersion> {
   const res = await fetch('/api/admin/version', { credentials: 'same-origin' });
   return parseJsonResponse<AdminDeploymentVersion>(res);
+}
+
+export async function adminReplayAnalysis(
+  signal: AbortSignal,
+  change?: ReplaySettings | 'scan',
+): Promise<ReplayServiceStatus> {
+  const scan = change === 'scan';
+  const response = await fetch('/api/admin/replay-analysis' + (scan ? '/scan' : ''), {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal,
+    method: scan ? 'POST' : change ? 'PUT' : 'GET',
+    ...(change && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(scan ? {} : change),
+    }),
+  });
+  return parseJsonResponse<ReplayServiceStatus>(response);
 }
 
 export async function fetchAdminStorage(): Promise<MatchArchiveStorageStats> {

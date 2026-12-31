@@ -31,6 +31,11 @@ jobs:
 
       - name: Run simulation and verifier tests
         run: npm run test:scripts
+      - name: Check public replay selection and worker safeguards
+        run: |
+          python3 -B scripts/public-replays/discover.test.py
+          python3 -B scripts/public-replays/autonomous.test.py
+          python3 -B scripts/public-replays/service.test.py
 
       - name: Validate all custom units & buildings
         run: npm run validate:units

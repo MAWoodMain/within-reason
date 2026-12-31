@@ -210,7 +210,7 @@ async function main([consent, input, meta, output, extra]) {
     'Unexpected input size');
   const demo = fs.readFileSync(input);
   const duel = screen(gunzipSync(demo,{maxOutputLength:256*1024*1024}),JSON.parse(fs.readFileSync(meta)),salt);
-  const run = fs.mkdtempSync(path.join(sandbox,'public-observer-'));
+  const run = fs.mkdtempSync(path.join(outputDir,'public-observer-'));
   try {
     const records = await launch(run,duel,demo);
     const compressed = gzipSync(records.map(r => JSON.stringify(r)).join('\n')+'\n');

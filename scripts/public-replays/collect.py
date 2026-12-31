@@ -32,7 +32,7 @@ def launch(script, args, upload=False, failures=None):
     return code == 0
 
 
-def cache_map(name):
+def cache_map(name, staging=None):
     # The catalogue supplies a content address, never an arbitrary download URL.
     expected = MAP_SETTINGS[name]['sha256']
     folder = SANDBOX / 'public-maps'
@@ -47,7 +47,7 @@ def cache_map(name):
     if target.exists() and verified(target):
         return
     origin = 'https://files-cdn.beyondallreason.dev/'
-    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+    with tempfile.TemporaryDirectory(dir=staging or folder) as tmp:
         catalog = Path(tmp) / 'catalog.json'
         download(origin + 'find?category=map&springname=' + quote(name, safe=''), catalog, 1024 ** 2)
         entry, = [r for r in json.loads(catalog.read_bytes()) if r.get('springname') == name

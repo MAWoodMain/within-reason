@@ -1,0 +1,59 @@
+[Unit]
+Description=Within Reason public duel analysis worker
+Documentation=file:/opt/within-reason/deploy/replay-worker/README.md
+Wants=network-online.target
+After=network-online.target
+ConditionArchitecture=x86-64
+ConditionPathExists=/etc/within-reason/replay-worker.env
+RequiresMountsFor=/opt/within-reason/.test-sandbox
+
+[Service]
+Type=exec
+User=wr-replay
+Group=wr-replay
+WorkingDirectory=/opt/within-reason
+Environment=HOME=/opt/within-reason/.test-sandbox
+Environment=PATH=/opt/within-reason/.venv/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=/etc/within-reason/replay-worker.env
+ExecStart=/usr/bin/env python3 -B scripts/public-replays/service.py --trusted-public-duels
+Restart=on-failure
+RestartSec=30s
+KillMode=control-group
+TimeoutStopSec=15s
+OOMPolicy=kill
+UMask=0077
+
+# Keep the entire worker process tree within one CPU and a low I/O budget.
+Nice=10
+CPUQuota=100%
+CPUWeight=10
+MemoryHigh=3G
+MemoryMax=4G
+MemorySwapMax=0
+TasksMax=128
+IOWeight=10
+IOReadBandwidthMax=/opt/within-reason/.test-sandbox 64M
+IOWriteBandwidthMax=/opt/within-reason/.test-sandbox 32M
+LimitCORE=0
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/within-reason/.test-sandbox
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target
