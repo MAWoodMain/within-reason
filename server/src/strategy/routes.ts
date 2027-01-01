@@ -184,5 +184,5 @@ export function registerStrategyRoutes(app: express.Express, store: StrategyStor
     else res.status(500).json({ message: 'Strategy library operation failed.' });
   }) satisfies express.ErrorRequestHandler);
   app.use('/api/strategy-library', router);
-  return service.admin;
+  return { replayAnalysis: service.admin, mapCache: service.maps };
 }

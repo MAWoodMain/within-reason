@@ -1,4 +1,4 @@
-import { MapCache } from './mapCache.js';
+import { MapCache } from '../orchestrator/mapCache.js';
 import { open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { constants, statfsSync } from 'node:fs';
@@ -122,13 +122,6 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
     queue.configure(req.body);
     res.json(status());
   });
-  admin.put('/map-cache', (req,res) => {
-    if (typeof req.body?.enabled !== 'boolean' || Object.keys(req.body).length !== 1) {
-      throw new StrategyStoreError(400, 'Expected only the map cache switch.');
-    }
-    maps.configure(req.body.enabled);
-    res.json(status());
-  });
   admin.post('/scan', (_req, res) => {
     queue.scan();
     res.json(status());
@@ -215,5 +208,5 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
     queue.completed(lease);
     return result;
   }
-  return { worker, admin, importOne };
+  return { worker, admin, importOne, maps };
 }

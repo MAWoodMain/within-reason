@@ -161,7 +161,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   }
   const strategies = new StrategyStore(strategyPath);
-  const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
+  const {replayAnalysis, mapCache} = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
     cacheDir: options.assetCacheDir?.trim() || options.matchRunnerOptions?.assetCacheDir?.trim() || resolveDefaultAssetCacheDir(),
     onClose: handler => server.once('close', handler),
     now, serverPool, strategyPath, maintenance: maintenance.locked,
@@ -338,7 +338,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     workerPool: matchController instanceof GameController ? matchController : undefined,
     workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
     infrastructure,
-    replayAnalysis,
+    replayAnalysis, mapCache,
     metrics,
     maintenance: maintenance.control,
     adminToken,

@@ -31,6 +31,9 @@ const help = `Within Reason CLI · v1
   wr automation resume --revision N | automation rule KEY on|off --revision N
   wr approvals | approvals approve|deny ID --revision N
   wr remediation plan|execute ID | remediation request backup|lobby
+  wr map-cache status | list | enable | disable | refresh
+  wr map-cache verify|download FILE
+  wr map-cache unused|clear [--confirm PREVIEW_TOKEN]
   wr scale SPARE --revision N
   wr deploy SHA --revision N | rollback SHA --revision N
 Use --json for machine output. Login instructions go to stderr.
@@ -131,6 +134,22 @@ async function main() {
   const propose = (operation,fields={})=>control({action:'request',operation,...fields});
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if (cmd==='map-cache') {
+    const confirm = flag('--confirm',true);
+    const [action='status',file] = args;
+    if (['unused','clear'].includes(action) && args.length===1 && (confirm===undefined || /^[a-f0-9-]{36}$/.test(confirm))) {
+      const {preview,removed}=await send('map-cache',{action,confirm});
+      return {preview,removed};
+    }
+    if (confirm!==undefined) throw Error(help);
+    if (['verify','download'].includes(action) && args.length===2 && /^[\w][\w().-]{0,190}\.sd[7z]$/.test(file)) {
+      const {maps,...summary}=await send('map-cache',{action,file});
+      return {...summary,map:maps.find(m=>m.file===file)};
+    }
+    if (args.length>1 || !['status','list','enable','disable','refresh'].includes(action)) throw Error(help);
+    const {maps,...summary}=await send('map-cache',['list','status'].includes(action)?undefined:{action});
+    return action==='list'?maps:{...summary,failures:maps.filter(m=>m.error)};
+  }
   if(cmd==='director') {
     const wave=flag('--wave',true), revision=flag('--revision',true);
     const [action='list',attempt]=args;

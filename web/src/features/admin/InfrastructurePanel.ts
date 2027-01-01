@@ -65,7 +65,7 @@ export class InfrastructurePanel {
   private readonly feedback = el('p', { attrs: { role: 'status' } });
   readonly root = el('div', { className: 'ra-dashboard' },
     el('section', { className: 'panel ra-stack' },
-      el('div', { className: 'ra-heading' }, title('Game servers'), this.refresh),
+      el('div', { className: 'ra-heading' }, title('Game servers'), el('div',{className:'ra-actions'},el('a',{attrs:{href:'/admin/infrastructure/map-cache'},text:'Map cache'}),this.refresh)),
       this.stats, this.state, this.workers, this.form, this.message),
     this.releases,
     el('section', { className: 'panel ra-stack' }, title('Recent settings changes'), this.history));

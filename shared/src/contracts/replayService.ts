@@ -53,3 +53,26 @@ export interface ReplayServiceStatus extends ReplayQueueStatus {
     ratings: {label: string; games: number}[];
   };
 }
+
+export interface MapCacheReport {
+  enabled: boolean;
+  phase: string;
+  running: boolean;
+  total: number;
+  ready: number;
+  failed: number;
+  bytes: number;
+  diskBytes: number;
+  freeBytes: number;
+  active?: string;
+  received: number;
+  expected: number;
+  refreshed?: number;
+  maps: {name:string; file:string; state:string; bytes:number; error?:string}[];
+  preview?: {token:string; files:string[]; bytes:number};
+  removed?: number;
+}
+export type MapCacheCommand =
+  | {action:'enable'|'disable'|'refresh'}
+  | {action:'verify'|'download'; file:string}
+  | {action:'unused'|'clear'; confirm?:string};

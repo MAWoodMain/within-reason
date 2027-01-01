@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { prepareDedicatedDirectory, prepareCustomWorkerDirectories } from '../src/orchestrator/matchIsolation.js';
-import { MapCache, parseCatalogue } from '../src/strategy/mapCache.js';
+import { MapCache, parseCatalogue } from '../src/orchestrator/mapCache.js';
 
 const entry = {fileName:'test_v1.sd7',springName:'Test V1',md5:createHash('md5').update('archive').digest('hex')};
 let root:string, cache:MapCache;
@@ -86,4 +86,53 @@ it('mounts only the selected cached archive for dedicated and headless processes
   }
   const fallback = prepareDedicatedDirectory({...isolation,workDir:join(root,'other'),mapName:'Unknown'});
   expect(readdirSync(join(fallback,'maps'))).toHaveLength(2);
+});
+
+it('verifies without downloading, restores just the selected map and protects live games',async()=>{
+  let active=false;
+  const fetch=vi.fn(async (url:string)=>url.endsWith('.json')?Response.json([entry]):new Response('archive'));
+  vi.stubGlobal('fetch',fetch);
+  cache=new MapCache(root,()=>active);
+  await cache.report({action:'refresh'});
+  await vi.waitFor(()=>expect(cache.status.failed).toBe(1));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await expect(cache.report({action:'download',file:'../bad.sd7'})).rejects.toMatchObject({status:400});
+  const file=join(root,'maps',entry.fileName);
+  writeFileSync(file,'broken');
+  await cache.report({action:'verify',file:entry.fileName});
+  await vi.waitFor(async()=>expect((await cache.report()).maps[0].error).toBe('Existing archive differs'));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  active=true;
+  await expect(cache.report({action:'download',file:entry.fileName})).rejects.toMatchObject({status:409});
+  active=false;
+  await cache.report({action:'download',file:entry.fileName});
+  await vi.waitFor(()=>expect(cache.status.ready).toBe(1));
+  expect(readFileSync(file,'utf8')).toBe('archive');
+  expect((await cache.report()).diskBytes).toBe(7);
+});
+
+it('previews only retired verified maps and refuses stale or unconfirmed deletion',async()=>{
+  let entries=[entry];
+  vi.stubGlobal('fetch',async (url:string)=>url.endsWith('.json')?Response.json(entries):new Response('archive'));
+  cache=new MapCache(root,()=>false);
+  cache.configure(true);
+  await vi.waitFor(()=>expect(cache.status.ready).toBe(1));
+  const file=join(root,'maps',entry.fileName);
+  writeFileSync(join(root,'maps','custom.sd7'),'local');
+  cache.close();
+  entries=[{...entry,springName:'Test V2',fileName:'test_v2.sd7'}];
+  cache=new MapCache(root,()=>false);
+  await vi.waitFor(()=>expect(cache.status.ready).toBe(1));
+  await expect(cache.report({action:'clear'})).rejects.toMatchObject({status:409});
+  const {preview}=await cache.report({action:'unused'});
+  expect(preview?.files).toEqual([entry.fileName]);
+  await expect(cache.report({action:'unused',confirm:'wrong'})).rejects.toMatchObject({status:409});
+  expect(readFileSync(file,'utf8')).toBe('archive');
+  expect((await cache.report({action:'unused',confirm:preview!.token})).removed).toBe(1);
+  cache.configure(false);
+  const all=await cache.report({action:'clear'});
+  expect(all.preview?.files).toEqual(['test_v2.sd7']);
+  writeFileSync(join(root,'maps','test_v2.sd7'),'changed!');
+  await expect(cache.report({action:'clear',confirm:all.preview!.token})).rejects.toMatchObject({status:409});
+  expect(readFileSync(join(root,'maps','custom.sd7'),'utf8')).toBe('local');
 });

@@ -545,6 +545,10 @@ it('binds CLI approval to the current account, with separate hosting and admin c
   const { id, auth } = await grant(a, ['rooms.read', 'health.read', 'matches.summary']);
   const read = (path: string) => api(agents + path, undefined, '', auth);
   expect((await read('status')).status).toBe(200);
+  expect((await read('map-cache')).status).toBe(200);
+  expect((await api(agents+'map-cache',{action:'unused'},'',auth)).status).toBe(403);
+  const manager=await grant(a,['maps.manage']);
+  expect((await api(agents+'map-cache',{action:'unused'},'',manager.auth)).status).toBe(409);
   expect((await api(agents + 'presets', {}, '', auth)).status).toBe(403);
   expect((await read('matches/summary?mode=td')).status).toBe(200);
   expect((await read('matches/matches?mode=td')).status).toBe(404);

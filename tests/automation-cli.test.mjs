@@ -17,6 +17,7 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     res.setHeader('Content-Type','application/json');
     if (req.url==='/api/v1/monitor/feedback/7') return res.end(JSON.stringify({writable:true,
       issue:{id:7,revision:3},draft:{title:'Possible CPU regression',body:'Review\n<!-- within-reason-feedback-7 -->'}}));
+    if (req.url==='/api/v1/agents/map-cache') return res.end(JSON.stringify({maps:[{file:'map.sd7'}]}));
     if (req.url==='/api/v1/agents/me') return res.end(JSON.stringify({agent:{scopes:scale?['workers.scale']:[]}}));
     res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request']}));
   }).listen(0,'127.0.0.1');
@@ -33,6 +34,15 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     child.stdin.end(input);
     return p;
   };
+  await run(['map-cache','list','--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/agents/map-cache',null]);
+  for(const action of ['verify','download']){
+    await run(['map-cache',action,'map.sd7','--json']);
+    assert.deepEqual(requests.pop(),['/api/v1/agents/map-cache',{action,file:'map.sd7'}]);
+  }
+  await assert.rejects(run(['map-cache','download','../bad.sd7']));
+  await run(['map-cache','clear','--confirm','a'.repeat(36),'--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/agents/map-cache',{action:'clear',confirm:'a'.repeat(36)}]);
   await run(['notifications','subscribe','alerts','--revision','3','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/monitor/notifications',{action:'subscribe',mode:'alerts',revision:3}]);
   await run(['notifications','list','--after','27','--json']);
