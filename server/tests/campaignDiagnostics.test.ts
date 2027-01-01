@@ -55,11 +55,13 @@ async function projection(path: string) {
 
 // Synthetic Recoil v5 demo. Both copies of the setup, chat and join packets
 // carry private markers. A redacted replay should still contain a game frame.
-function recording(version = '2026.09.03') {
+function recording(version = '2026.09.03', game = gameType) {
   const script = Buffer.from([
-    '[game]', '{', `gametype=${gameType};`, `mapname=${mapName};`, `hostip=${marker};`,
+    '[game]', '{', `gametype=${game};`, `mapname=${mapName};`, `hostip=${marker};`,
     '[player0]', '{', `name=${marker};`, `accountid=${marker};`, 'team=0;', '}',
-    '[modoptions]', '{', 'lt_enabled=1;', 'lt_mission=2;', 'lt_enemy_team=1;', '}', '}',
+    '[modoptions]', '{', 'lt_enabled=1;', 'lt_mission=2;', 'lt_enemy_team=1;',
+    ...(game === gameType ? [] : ['td_mode=1;', 'td_variant=coop;', `tweakdefs=${marker};`]),
+    '}', '}',
   ].join('\n'));
   const compressed = deflateSync(script);
   const setup = Buffer.concat([Buffer.alloc(5), compressed, Buffer.alloc(132)]);
@@ -246,4 +248,56 @@ it('keeps the review usable without leaking an unsupported replay or expired fee
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(Date.now() + 91 * 86400000);
   expect(await projection(await reference())).toMatchObject({ mission: 2, reports: [], interviews: [] });
+});
+
+const otherModes = {
+  td: 'Tower Defense td-v1', standard: 'Beyond All Reason test-12345-abcdef0',
+  rtd: 'Reverse Tower Defense rtd-v1', moba: 'Summoners Rift MOBA moba-v1',
+  scav: 'Scavenger Siege scav-v1', siege: 'Hell Raptors siege-v2',
+  armsrace: 'Arms Race armsrace-v1', glasswake: 'Glasswake glasswake-v1',
+} as const;
+
+it('checks per-mode grants on every projection, including previously issued references', async () => {
+  await startServer();
+  const archive = server.matchArchiveService;
+  const policy = join(archive.archiveDir, '.review-grants.json');
+  for (const mode of Object.keys(otherModes) as (keyof typeof otherModes)[]) {
+    const grant = (level: string) => writeFileSync(policy, JSON.stringify({[mode]: level}));
+    const game = otherModes[mode];
+    const demoPath = join(dir, mode + '.sdfz');
+    writeFileSync(demoPath, recording(undefined, game));
+    await archive.startMatchSession({roomId: marker, matchId: mode, gameMode: mode, roomMode: 'custom',
+      mapName, gameType: game, engineVersion: '2026.09.03', players: [], rawScript: marker,
+      modOptions: {td_variant: 'coop', td_difficulty: 'normal', td_wave_preset: 'standard_30'}});
+    await archive.finalizeMatch(mode, {demoPath, durationSec: 300, outcome: {status: 'completed', result: 'defeat'}});
+    const list = campaign + '?mode=' + mode;
+    expect((await get(list)).status).toBe(400);
+    grant('review');
+    expect((await get(campaign)).status).toBe(400);
+    expect((await get(list, summary)).ok).toBe(false);
+    const { matches } = await projection(list);
+    expect(matches).toHaveLength(1);
+    const path = campaign + '/' + matches[0].ref;
+    expect(await projection(path)).toMatchObject({mode, result: 'defeat', durationSeconds: 300});
+    expect((await get(path + '/orders')).status).toBe(404);
+    grant('orders');
+    expect((await get(path + '/replay')).status).toBe(404);
+    await projection(path + '/orders');
+    grant('replay');
+    const res = await get(path + '/replay');
+    expect(res.status).toBe(200);
+    const raw = gunzipSync(Buffer.from(await res.arrayBuffer()));
+    expect(raw.includes(marker)).toBe(false);
+    expect(raw.includes(game)).toBe(true);
+    expect(raw.includes('lt_mission')).toBe(false);
+    if (mode === 'td') expect(raw.includes('td_variant=coop')).toBe(true);
+    writeFileSync(join(archive.archiveDir, mode, 'match.sdfz'), recording());
+    expect((await get(path + '/replay')).status).toBe(422);
+    expect((await get(path + '/orders')).status).toBe(422);
+    grant('unknown');
+    expect((await get(path)).status).toBe(404);
+    writeFileSync(policy, '{}');
+    expect((await get(path + '/orders')).status).toBe(404);
+    expect((await get(path + '/replay')).status).toBe(404);
+  }
 });

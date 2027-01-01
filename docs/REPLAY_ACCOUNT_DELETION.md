@@ -18,7 +18,7 @@ Linking a slot gives that account access to the match summary and includes the m
 * The worker removes the linked match's separate raw log, script, interviews, reports, administrative notes and tags because they can identify other participants. It masks the roster and lane identifiers and removes free-form telemetry extras. Structured gameplay statistics remain in the separate metrics database. Existing matches and personal statistics for other accounts are preserved.
 * Masked files can still contain identifying information in mod settings, encoded payloads and gameplay patterns. Treat them as private. Restrict access like any original recording. Never use the playable binary as a remote diagnostic export. The stricter inspection filter can change simulated outcomes.
 
-[Campaign diagnostics](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#full-censored-campaign-replays) use a separate restrictive filter and skip pending and masked games. Remove any downloaded copies separately.
+[Censored replay diagnostics for all modes](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#full-censored-campaign-replays) use a separate restrictive filter and skip pending and masked games. Remove any downloaded copies separately.
 
 ## Resolving a review
 

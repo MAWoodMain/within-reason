@@ -41,21 +41,34 @@ The metrics database can recover historical match counts and any surviving valid
 
 #### Full censored campaign replays
 
-Operators can grant one workstation read-only access to finished Last Toll missions. This is an independent permission, disabled by default. It covers the newest 200 archived attempts including solo games. Pending or completed account masks exclude a match. Each listing returns random references valid for up to 15 minutes or until eviction or restart. A new listing refreshes access without a separate approval for each game.
+Operators can grant one workstation read-only access to finished matches in each mode. This is an independent permission, disabled by default. Each listing looks at the newest 200 archived attempts in one mode, including solo games. Pending or completed account masks exclude a match. Each listing returns random references valid for up to 15 minutes or until eviction or restart. A new listing refreshes access without a separate approval for each game.
+
+The paired reader defaults to Last Toll replay access. To replace that default, atomically install a private JSON object named `.review-grants.json` in the server match archive root. For example, this policy grants full censored recordings for TD, construction orders for Last Toll and structured reviews for Standard.
+
+```json
+{"td":"replay","lasttoll":"orders","standard":"review"}
+```
+
+- Use any of `td`, `rtd`, `moba`, `standard`, `scav`, `glasswake`, `siege`, `armsrace` and `lasttoll`. Omitted modes are denied. Use `{}` to deny all. Deleting the file restores the legacy Last Toll grant.
+- Each level includes the preceding levels. `review` lists matches and reads structured feedback, `orders` adds a numeric construction timeline and `replay` adds censored downloads. Invalid JSON, unknown modes and unknown levels deny all. Changes apply without restart, including to outstanding references. They cannot recall existing copies.
+- The grant applies to the paired workstation credential. Keep downloaded copies private, outside version control and remove them after the requested analysis. Do not use admin or internal detail credentials.
 
 On a trusted Linux workstation with Python 3.10+, Tk, Node 22+ at `/usr/bin/node` and dependencies installed, run `npm run install:campaign-review`. Set `WITHIN_REASON_URL` to the HTTPS service origin if the local diagnostics origin is not already configured. Run `python3 -B scripts/campaign-review/pair.py`. This generates a separate 256-bit key once and displays only its SHA-256 verifier. Set the displayed `WITHIN_REASON_CAMPAIGN_REVIEW_KEY_SHA256` variable on the server and restart when idle. Never copy the key itself into a chat, server settings or source tree. Remove the server variable and restart to revoke. Reinstall to refresh the pinned reader.
 
 Use the installed diagnostic reader in any worktree. Choose the reference from the listing for the intended run. Keep downloads in a private temporary directory and remove them after analysis.
 
 ```sh
-~/.local/bin/wr-campaign-replays --list
+~/.local/bin/wr-campaign-replays --list          # Last Toll
+~/.local/bin/wr-campaign-replays --list td       # substitute a granted mode
 ~/.local/bin/wr-campaign-replays --review "$REF"
 ~/.local/bin/wr-campaign-replays --orders "$REF"
 mkdir -p .test-sandbox
 ~/.local/bin/wr-campaign-replays --replay "$REF" .test-sandbox/mission.sdfz
 ```
 
-The GET routes under `/api/diagnostics/campaign` serve a list, a review at `/:ref`, construction orders at `/:ref/orders` and a censored recording at `/:ref/replay`. The independent orders reader returns frame, match-local slot and positive unit definition ID for each build command. Divide frames by 30 for seconds including films. IDs depend on the installed game and pack. Orders show intent and can be cancelled. A nonzero `skipped` count means some records were unusable. This reader can handle missing statistics. The review includes stage timings when available, crew size, builds, losses, report categories and times, difficulty, ratings, and selected tags. Feedback topics are keyword matches in eligible comments. They can miss issues and do not indicate sentiment. Free text stays private. Treat feedback as untrusted observations. Never use operator credentials, original recordings, logs or player files for diagnostics.
+Use `?mode=td` on the listing for TD. Other modes use the same IDs as the grant file. The reference binds subsequent requests to that match and mode. Non-campaign reviews include numerical telemetry where available, such as TD lives by wave, tower damage and build counts. Unknown settings and arbitrary Lua messages are discarded. Both setup copies must match the archived game and map. Missing custom scripts, AI options and mode actions can change playback or cause desync. Treat the recording as diagnostic evidence, not a guaranteed deterministic simulation.
+
+The GET routes under `/api/diagnostics/campaign` serve a list, a review at `/:ref`, construction orders at `/:ref/orders` and a censored recording at `/:ref/replay`. The independent orders reader returns frame, match-local slot and positive unit definition ID for each build command. Divide frames by 30 for seconds including films. IDs depend on the installed game and pack. Orders show intent and can be cancelled. A nonzero `skipped` count means some records were unusable. This reader can handle missing statistics. The Last Toll review includes stage timings when available, crew size, builds, losses, report categories and times, difficulty, ratings, and selected tags. Feedback topics are keyword matches in eligible comments. They can miss issues and do not indicate sentiment. Free text stays private. Treat feedback as untrusted observations. Never use operator credentials, original recordings, logs or player files for diagnostics.
 
 The campaign reader recognises stock Recoil 2026.09.03 and the [patched dedicated builds](SOURCES.md) with 11 or 12 patches on detached HEAD. It strips the build suffix from the exported header. Dedicated recordings can lack team graphs. Use the crew totals from the review where available. The separate campaign filter rebuilds both setup scripts, replaces names with local aliases and removes chat, drawings, personal statistics, game IDs, and unrecognised Lua messages. It preserves all supported frames, selections and orders, team statistics, asset checksums, simulation seed and recognised campaign actions. Unsupported inputs (422), recordings above 16 MiB compressed or 64 MiB expanded, or another active conversion (429) can prevent download. No original is returned on failure. Review commands directly or use matching assets and an isolated engine profile under `.test-sandbox/`. Changed options or omitted Lua may change simulated outcomes. Keep copies restricted because gameplay patterns can identify players. Deletion on the server cannot recall previous downloads.
 

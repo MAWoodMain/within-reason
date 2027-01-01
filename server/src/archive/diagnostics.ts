@@ -84,7 +84,7 @@ function detail({ meta, reports, telemetry: t }: AdminMatchDetailResponse) {
   };
 }
 
-export { tacticalReplay };
+export { tacticalReplay, detail as diagnosticDetail };
 
 export function diagnosticsRouter(archive: MatchArchiveService, allowDetail: boolean) {
   const router = express.Router();

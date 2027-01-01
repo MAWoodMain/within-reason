@@ -1,11 +1,11 @@
 #!/usr/bin/node
-// Standalone campaign-only diagnostics reader. The installer supplies just the
+// Standalone mode-scoped diagnostics reader. The installer supplies just the
 // configured origin and this scope's key. No admin, summary or detail fallback.
 import { open } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
-const usage = 'Use --list, --review REF, --orders REF or --replay REF DEST.sdfz.';
+const usage = 'Use --list [MODE], --review REF, --orders REF or --replay REF DEST.sdfz.';
 const unavailable = 'Campaign diagnostics unavailable. Check access and reference expiry.';
 const limit = 16 * 1024 * 1024;
 
@@ -13,6 +13,9 @@ function endpoint(args) {
   const [action, ref, dest] = args;
   const base = '/api/diagnostics/campaign';
   if (action === '--list' && args.length === 1) return base;
+  if (action === '--list' && args.length === 2 && /^(standard|td|moba|rtd|scav|glasswake|siege|armsrace|lasttoll)$/.test(ref)) {
+    return base + '?mode=' + ref;
+  }
   if (/^[a-f0-9]{32}$/.test(ref)) {
     if (action === '--review' && args.length === 2) return base + '/' + ref;
     if (action === '--orders' && args.length === 2) return base + '/' + ref + '/orders';

@@ -122,3 +122,13 @@ test('requires a censored binary marker, a valid gzip demo and bounded bytes bef
     assert.ok(!existsSync(path));
   }
 });
+
+test('lists only explicitly selected modes', async () => {
+  for (const mode of ['standard','td','rtd','moba','scav','glasswake','siege','armsrace','lasttoll']) {
+    await fetchCampaignReview(['--list', mode], config, async url => {
+      assert.equal(url.pathname + url.search, base + '?mode=' + mode);
+      return Response.json({matches: []});
+    });
+  }
+  await assert.rejects(fetchCampaignReview(['--list','td&mode=standard'], config), /Use --list/);
+});

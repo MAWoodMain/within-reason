@@ -1,3 +1,9 @@
+import { matchesSetup, type ReplayScope } from './replayScope.js';
+import {
+  TD_DIFFICULTIES, TD_WAVE_PRESETS, TD_LAYOUTS, TD_DOMAINS, TD_BUILTIN_TOWERS, SKYFAIR_TOWERS,
+  GLASSWAKE_DIFFICULTIES, RTD_STYLES, RTD_LENGTHS, RTD_DIFFICULTIES, SCAV_OPTIONS, normalizeScavOptions,
+  SIEGE_LIMITS, SIEGE_WAVES,
+} from '@within-reason/shared';
 import { supportedCampaignEngine } from './campaignHeader.js';
 import { CUSTOM_FACTIONS, LAST_TOLL_MAPS } from '@within-reason/shared';
 import { gzip, gunzip, deflateSync, inflateSync } from 'node:zlib';
@@ -16,14 +22,79 @@ function alias(id: number) {
   return 'Pilot_' + id;
 }
 
+// Non-campaign modes can have multiple AIs and alliances. Only emit
+// known settings. Never copy encoded options, custom labels or AI options.
+function modeField(parent: string, key: string, value: string, scope: Exclude<ReplayScope, number>) {
+  const slot = /^(0|[1-9]\d{0,2})$/.test(value) && +value < 255;
+  if (parent === 'game') {
+    if (key === 'gametype' || key === 'mapname') return value;
+    if (key === 'startpostype' && /^[0-3]$/.test(value)) return value;
+  }
+  if (parent === 'modoptions') {
+    if (scope.mode === 'td') {
+      if (key === 'td_creep_pack' && /^(builtin|skyfair)$/.test(value)) return value;
+      if (key === 'td_layout' && value === 'versus') return value;
+      if (key === 'td_domains' || key === 'td_enabled_towers') {
+        const known = new Set<string>(key === 'td_domains' ? TD_DOMAINS.map(d => d.id)
+          : [...TD_BUILTIN_TOWERS.map(t => t.id), ...SKYFAIR_TOWERS]);
+        const ids = value.split(',');
+        if (ids.length <= known.size && ids.every(id => known.has(id))) return value;
+        return;
+      }
+      if (key === 'td_difficulty') return TD_DIFFICULTIES.find(d => d.id === value)?.id;
+      if (key === 'td_wave_preset') return TD_WAVE_PRESETS.find(d => d.id === value)?.id;
+      if (key === 'td_layout') return TD_LAYOUTS.find(d => d.id === value)?.id;
+      if (key === 'td_variant' && /^(coop|versus)$/.test(value)) return value;
+      if (key === 'td_director' && /^(off|observe|manual|adaptive)$/.test(value)) return value;
+      if (key === 'td_prep_mode' && /^(timed|ready)$/.test(value)) return value;
+    }
+    if (scope.mode === 'glasswake' && key === 'gw_difficulty') return GLASSWAKE_DIFFICULTIES.find(v => v === value);
+    if (scope.mode === 'rtd') {
+      if (key === 'rtd_style') return RTD_STYLES.find(v => v === value);
+      if (key === 'rtd_length') return RTD_LENGTHS.find(v => v === value);
+      if (key === 'rtd_difficulty') return RTD_DIFFICULTIES.find(v => v === value);
+    }
+    if (scope.mode === 'scav' && SCAV_OPTIONS.some(o => o.key === key)) {
+      return normalizeScavOptions({[key]: value})[key];
+    }
+    if (scope.mode === 'siege') {
+      if (Object.hasOwn(SIEGE_LIMITS, key) && /^\d{1,3}(\.\d{1,3})?$/.test(value)) return value;
+      if (SIEGE_WAVES.some(w => key === 'siege_wave_' + w.id) && /^[01]$/.test(value)) return value;
+      if (key === 'raptor_difficulty' && /^(normal|epic)$/.test(value)) return value;
+      if (key === 'raptor_raptorstart' && value === 'initialbox') return value;
+    }
+    if (/^(td_team_lanes|moba_team_lanes)$/.test(key) && /^\d{1,3}:\d{1,3}(,\d{1,3}:\d{1,3}){0,31}$/.test(value)) return value;
+    if (/^(td_(mode|lives|start_metal|prep_seconds|tower_evolutions|sabotage|creep_team|player_team)|wr_armsrace|moba_(mode|red_lane_team|blue_lane_team)|rtd_mode|rtd_enemy_team|scav_siege|gw_enabled|gw_waves|gw_enemy_team|globallos|experimentallegionfaction)$/.test(key) && /^\d{1,7}$/.test(value)) return value;
+    if (key === 'deathmode' && /^(neverend|com|teamcom|killall)$/.test(value)) return value;
+    if (/^(quick_start|draft_mode)$/.test(key) && /^(enabled|disabled)$/.test(value)) return value;
+    return;
+  }
+  if (/^ai\d+$/.test(parent)) {
+    if (key === 'name') return 'AI_' + parent.slice(2);
+    if (key === 'shortname' && /^(NullAI|BARb|ScavengersAI|RaptorsAI)$/.test(value)) return value;
+    if (key === 'version' && /^\d{1,3}(\.\d{1,3}){0,3}$/.test(value)) return value;
+    if ((key === 'team' || key === 'host') && slot) return value;
+    return;
+  }
+  if (parent.startsWith('team')) {
+    if (key === 'side') return ['Armada','Cortex','Random','Legion', ...CUSTOM_FACTIONS.map(f => f.name)]
+      .find(side => side.toLowerCase() === value.toLowerCase());
+    if (/^startpos[xyz]$/.test(key) && /^-?\d{1,6}(\.\d{1,6})?$/.test(value)) return value;
+    if (key === 'handicap' && /^\d{1,4}$/.test(value)) return value;
+    if (key === 'allyteam' && slot) return value;
+  }
+  if (parent.startsWith('player') && key === 'team' && slot) return value;
+  return campaignField(parent, key, value);
+}
+
 // A closed subset of customLaunch and lastTollRules. Never copy arbitrary
 // options, encoded tweakdefs, engine metadata, or extension/plugin names.
-function campaignField(parent: string, key: string, value: string, mission: number): string | undefined {
+function campaignField(parent: string, key: string, value: string, mission?: number): string | undefined {
   const slot = /^(0|[1-9]\d{0,2})$/;
   const unit = /^(?:0(?:\.\d{1,6})?|1(?:\.0{1,6})?)$/;
   if (parent === 'game') {
-    if (key === 'gametype') check(/^The Forty-First Answer lasttoll-v[12]$/.test(value));
-    else if (key === 'mapname') check(value === LAST_TOLL_MAPS[mission - 1].name);
+    if (key === 'gametype') check(mission && /^The Forty-First Answer lasttoll-v[12]$/.test(value));
+    else if (key === 'mapname') check(mission && value === LAST_TOLL_MAPS[mission - 1].name);
     else if (key === 'startpostype') check(value === '3');
     else if (key === 'fixedrngseed') check(/^\d{1,10}$/.test(value) && +value <= 0xffffffff);
     else if (/^(numplayers|numteams|numallyteams|numrestrictions)$/.test(key)) check(slot.test(value) && +value <= 255);
@@ -65,7 +136,7 @@ function campaignField(parent: string, key: string, value: string, mission: numb
   return value;
 }
 
-function redactScript(input: Buffer, secrets: Set<string>, local: boolean, mission?: number,
+function redactScript(input: Buffer, secrets: Set<string>, local: boolean, mission?: ReplayScope,
   fields = new Map<string, string>()) {
   const lines = new TextDecoder('utf-8', { fatal: true }).decode(input).split(/\r?\n/);
   const path: string[] = [];
@@ -99,7 +170,10 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean, missi
       const slot = /^player(\d+)$/.exec(pending);
       if (slot) alias(Number(slot[1]));
       if (mission && /\d$/.test(pending)) {
-        check(/^(?:player(?:0|[1-9]\d{0,2})|ai0|team[012]|allyteam[01])$/.test(pending));
+        if (typeof mission !== 'number') {
+          const index = /^(?:ai|team|allyteam|player)(0|[1-9]\d{0,2})$/.exec(pending);
+          check(index && +index[1] < 255);
+        } else check(/^(?:player(?:0|[1-9]\d{0,2})|ai0|team[012]|allyteam[01])$/.test(pending));
       }
       continue;
     }
@@ -107,7 +181,8 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean, missi
     check(field && path.length);
     const key = field[1].toLowerCase(), value = field[2].trim(), parent = path[path.length - 1];
     if (mission) {
-      const safe = campaignField(parent, key, value, mission);
+      const safe = typeof mission === 'number' ? campaignField(parent, key, value, mission)
+        : modeField(parent, key, value, mission);
       if (safe === undefined) continue;
       const id = parent + '/' + key;
       check(!fields.has(id));
@@ -174,7 +249,9 @@ function redactScript(input: Buffer, secrets: Set<string>, local: boolean, missi
     out.push(key + '=' + value + ';');
   }
   check(!pending && !path.length && sections.has('game') && secrets.size);
-  if (mission) {
+  if (mission && typeof mission !== 'number') {
+    check(matchesSetup(mission, fields.get('game/gametype'), fields.get('game/mapname')));
+  } else if (mission) {
     check(fields.has('game/gametype') && fields.has('game/mapname') &&
       fields.has('modoptions/lt_mission') && fields.has('modoptions/lt_enabled') && fields.has('modoptions/lt_enemy_team'));
     if (sections.has('game/ai0')) {
@@ -202,12 +279,13 @@ export async function maskReplayForLocalPlayback(input: Buffer): Promise<Buffer>
 }
 
 /**
- * Censored Last Toll replay for balance review. Retains exact gameplay,
+ * Censored replay for balance review. Retains detailed gameplay,
  * which can itself be identifying. Not a guarantee of anonymity or sync.
  * Fail closed instead of falling back to either less restrictive mode.
  */
-export async function censorCampaignReplay(input: Buffer, mission: number): Promise<Buffer> {
-  check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length);
+export async function censorCampaignReplay(input: Buffer, mission: ReplayScope): Promise<Buffer> {
+  if (typeof mission === 'number') check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length);
+  else check(mission && matchesSetup(mission, mission.gameType, mission.mapName));
   check(Buffer.isBuffer(input) && input.length <= CAMPAIGN_LIMIT);
   const state: ReplayCheck = { phase: 'header' };
   try {
@@ -281,7 +359,7 @@ function checkOrder(p: Buffer) {
   check(cursor === len);
 }
 
-async function rewrite(input: Buffer, local: boolean, mission?: number, state?: ReplayCheck): Promise<Buffer> {
+async function rewrite(input: Buffer, local: boolean, mission?: ReplayScope, state?: ReplayCheck): Promise<Buffer> {
   const maxOutputLength = mission ? 4 * CAMPAIGN_LIMIT : LIMIT;
   if (state) state.phase = 'empty';
   check(input.length > 0);
@@ -333,7 +411,8 @@ async function rewrite(input: Buffer, local: boolean, mission?: number, state?: 
   const players = header.readUInt32LE(320), teams = header.readUInt32LE(332), winners = header.readUInt32LE(348);
   // A dedicated demo can have only one team in its statistics table in
   // solo play. GAMEOVER refers to the two campaign alliances, not that table.
-  const alliances = mission ? 2 : teams;
+  const alliances = typeof mission === 'object'
+    ? Number(setupFields.get('game/numallyteams') ?? teams) : mission ? 2 : teams;
   check(players <= 255 && teams > 0 && teams <= 255 && winners <= alliances);
   check(header.readUInt32LE(328) === 20 && header.readUInt32LE(340) === 80 && header.readUInt32LE(324) === players * 20);
   const teamStart = winners + players * 20;
@@ -367,6 +446,7 @@ async function rewrite(input: Buffer, local: boolean, mission?: number, state?: 
       case 3: case 7: case 32: case 35: case 38: case 49: case 54: case 61:
         continue;
       case 50:
+        if (typeof mission === 'object') continue;
         if (mission) {
           // Exact LuaRules actions only. Decode as Latin-1 so bytes with
           // their high bit set cannot be mistaken for ASCII characters.
@@ -401,8 +481,8 @@ async function rewrite(input: Buffer, local: boolean, mission?: number, state?: 
         p = Buffer.alloc(17); p[0] = 9;
         break;
       case 70: // AI_CREATED, includes the AI display name
-        check(mission && l >= 6 && p[1] === l && p[3] === 0 && (p[4] === 1 || p[4] === 2) && p[l - 1] === 0);
-        p = Buffer.concat([p.subarray(0, 5), Buffer.from('AI_0\0')]);
+        check(mission && l >= 6 && p[1] === l && (typeof mission === 'object' || (p[3] === 0 && (p[4] === 1 || p[4] === 2))) && p[l - 1] === 0);
+        p = Buffer.concat([p.subarray(0, 5), Buffer.from('AI_' + p[3] + '\0')]);
         p[1] = p.length;
         break;
       case 6: case 75: {

@@ -1,3 +1,4 @@
+import { matchesSetup, type ReplayScope } from '../analyzer/replayScope.js';
 import { supportedCampaignEngine } from '../analyzer/campaignHeader.js';
 import { LAST_TOLL_MAPS } from '@within-reason/shared';
 import { promisify } from 'node:util';
@@ -11,7 +12,7 @@ function check(value: unknown): asserts value {
 
 // Check the canonical game and modoptions sections only. No script content,
 // unit targets, chat or arbitrary parameters are part of the projection.
-function verifyMission(script: string, mission: number) {
+function verifyMission(script: string, mission: ReplayScope) {
   const fields = new Map<string, string>();
   const path: string[] = [];
   for (const token of script.matchAll(/([^{};]*)([{};])/gy)) {
@@ -30,6 +31,10 @@ function verifyMission(script: string, mission: number) {
       fields.set(key, field[2].trim());
     }
   }
+  if (typeof mission === 'object') {
+    check(!path.length && matchesSetup(mission, fields.get('gametype'), fields.get('mapname')));
+    return;
+  }
   check(!path.length && /^The Forty-First Answer lasttoll-v[12]$/.test(fields.get('gametype') ?? '') &&
     fields.get('mapname') === LAST_TOLL_MAPS[mission - 1].name &&
     fields.get('lt_enabled') === '1' && fields.get('lt_mission') === String(mission));
@@ -37,8 +42,9 @@ function verifyMission(script: string, mission: number) {
 
 // Construction intent, not completion. Demo frame numbers include the film.
 // Stats after the command stream are optional on interrupted recordings.
-export async function campaignOrders(input: Buffer, mission: number) {
-  check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length && input.length <= limit);
+export async function campaignOrders(input: Buffer, mission: ReplayScope) {
+  check(input.length <= limit);
+  if (typeof mission === 'number') check(Number.isInteger(mission) && mission >= 1 && mission <= LAST_TOLL_MAPS.length);
   const raw = await decompress(input, { maxOutputLength: 4 * limit });
   check(raw.length >= 352 && raw.toString('latin1', 0, 16) === 'spring demofile\0' &&
     raw.readUInt32LE(16) === 5 && raw.readUInt32LE(20) === 352 &&
