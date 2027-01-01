@@ -807,7 +807,7 @@ export class LaunchPanel {
           text: starting ? 'Starting…' : 'Start Match',
           attrs: {
             type: 'button',
-            ...(starting ? busy : canStart
+            ...(starting || ready ? busy : canStart
               ? {}
               : { disabled: '', title: startDisabledReason }),
           },

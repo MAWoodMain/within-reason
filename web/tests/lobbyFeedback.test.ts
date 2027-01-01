@@ -75,3 +75,17 @@ it('preserves successive edits back to the original value', () => {
   expect(send).toHaveBeenCalledTimes(3);
   client.close();
 });
+
+it('clears in-flight edits on disconnect and waits for a fresh baseline on reconnect', () => {
+  const { client, send, events, onError, onPending, receive } = setup();
+  client.send({ type: 'add_ai_slot', allyTeamId: 1, aiShortName: 'BARb' });
+  events.dispatchEvent(new Event('close'));
+  expect(onPending).toHaveBeenLastCalledWith([]);
+  expect(onError).toHaveBeenCalledWith('WS_DISCONNECTED', expect.any(String));
+  vi.advanceTimersByTime(1000);
+  expect(send).toHaveBeenCalledOnce();
+  receive({ type: 'room_state', state: makeRoomState() });
+  client.send({ type: 'set_ready', ready: false });
+  expect(JSON.parse(send.mock.lastCall![0])).toEqual({ type: 'set_ready', ready: false });
+  client.close();
+});

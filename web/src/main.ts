@@ -127,6 +127,8 @@ export class LobbyApp {
   private hostAuthenticated = false;
   private workspaceMode: RoomMode | null = null;
   private socket: RoomSocketClient | null = null;
+  private clickedButton?: HTMLButtonElement;
+  private readonly savingButtons = new Map<ClientWsMessage, HTMLButtonElement>();
   private pendingActions: readonly ClientWsMessage[] = [];
   private wsState: WsConnectionState = 'closed';
   private toastMessage = '';
@@ -727,16 +729,42 @@ export class LobbyApp {
         const previous = this.pendingActions;
         this.pendingActions = actions;
         this.updateWsPill(this.wsState);
-        const changed = [...previous, ...actions].filter(a => !previous.includes(a) || !actions.includes(a));
+        const current = new Set(actions);
+        const changed = new Set(previous);
+        for (const action of current) {
+          if (!changed.delete(action)) {
+            changed.add(action);
+            if (this.clickedButton) {
+              this.savingButtons.set(action, this.clickedButton);
+              this.clickedButton.setAttribute('data-lobby-pending', '');
+            }
+          }
+        }
+        for (const [action, button] of this.savingButtons) {
+          if (current.has(action)) continue;
+          this.savingButtons.delete(action);
+          if (![...this.savingButtons.values()].includes(button)) button.removeAttribute('data-lobby-pending');
+        }
+        const types = new Set([...changed].map(a => a.type));
         if (!this.roomState || !this.session) return;
         const { memberId, token } = this.session;
-        if (changed.some(a => a.type === 'set_ready')) this.renderRoster();
-        if (changed.some(a => ['set_ready', 'start_match', 'stop_match', 'force_start'].includes(a.type))) {
+        if (types.has('set_ready')) this.renderRoster();
+        if (types.has('set_ready') || types.has('start_match') || types.has('stop_match') || types.has('force_start')) {
           this.launchPanel?.render(this.roomState, memberId, token ?? '', this.liveIsHost);
         }
       },
       onAfkWarning: (remainingMs) => this.showAfkWarning(remainingMs),
-      onState: (nextState) => {
+      onState: (nextState, changed) => {
+        // Readiness and connectivity do not invalidate settings editors or map previews.
+        if (changed?.length === 1 && changed[0] === 'members' && this.roomState) {
+          const me = nextState.members.find(member => member.memberId === hydratedSession.memberId);
+          if (me && me.isHost === this.liveIsHost && me.isEditor === this.liveIsEditor) {
+            this.roomState = nextState;
+            this.renderRoster();
+            this.launchPanel?.render(nextState, me.memberId, hydratedSession.token ?? '', me.isHost);
+            return;
+          }
+        }
         const modeChanged = this.workspaceMode !== nextState.mode ||
           this.roomState?.customLobby?.gameMode !== nextState.customLobby?.gameMode;
         this.roomState = nextState;
@@ -1410,6 +1438,14 @@ export class LobbyApp {
   private dismissAfkWarning?: () => void;
 
   private readonly onLobbyInteraction = (event: Event): void => {
+    if (event.type === 'click') {
+      // Capture before the command handler runs, including dialogs outside the workspace.
+      this.clickedButton = (event.target as Element | null)?.closest?.('button') ?? undefined;
+      const button = this.clickedButton;
+      if (button) window.setTimeout(() => {
+        if (this.clickedButton === button) this.clickedButton = undefined;
+      }, 0);
+    }
     if (event.isTrusted && this.wsState === 'connected' && !this.dismissAfkWarning) {
       this.socket?.send({ type: 'lobby_activity' });
     }

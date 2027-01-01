@@ -178,16 +178,6 @@ export function connectWebSockets({
         let requestId: string | undefined;
         let actionId: number | undefined;
         try {
-          if (accounts) {
-            const user = accounts.owner(roomId, auth.memberId, _req);
-            if (
-              !user ||
-              (!user.can_host && roomManager.getMemberRole(roomId, auth.memberId)?.isHost)
-            ) {
-              ws.close(4001, 'Sign in again to play.');
-              return;
-            }
-          }
           let parsed: unknown;
           try {
             parsed = JSON.parse(raw.toString('utf8'));
@@ -227,10 +217,14 @@ export function connectWebSockets({
               throw new RoomError('INVALID_MESSAGE', 'Preset request ID required');
             requestId = msg.requestId;
           }
-          if (accounts && !['leave_room', 'lobby_activity'].includes(msg.type)) {
+          if (accounts) {
             const owner = accounts.owner(roomId, auth.memberId, _req);
+            if (!owner || (!owner.can_host && roomManager.getMemberRole(roomId, auth.memberId)?.isHost)) {
+              ws.close(4001, 'Sign in again to play.');
+              return;
+            }
             if (
-              owner &&
+              !['leave_room', 'lobby_activity'].includes(msg.type) &&
               accounts.privacy.required(owner.id) &&
               !isMatchStatusActive(roomManager.getRoomState(roomId).matchStatus)
             ) {

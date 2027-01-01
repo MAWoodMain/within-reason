@@ -34,6 +34,29 @@ For seats, follow [human joins and moves](../server/src/rooms/customPlayers.ts) 
 
 For a regression, pair a browser test with the relevant `server/tests/customRoomApi.*.test.ts` case. Assert that the accepted setting reaches the launch plan and that an invalid request leaves the room unchanged.
 
+### Lobby feedback
+
+The browser requests `sync=1` on the room WebSocket. Each connection starts with a
+numbered full state after member-specific campaign progress has been applied.
+Subsequent patches replace changed top-level fields and remove omitted keys.
+After separate chat or match status events the next state is full. A revision
+gap triggers a fresh connection. Older clients continue to get full states.
+A new browser waits for a numbered snapshot before sending action envelopes.
+
+[RoomSocketClient](../web/src/api.ts) tracks individual lobby commands by an
+increasing ID per connection. The server checks live membership and permissions
+and replies to the sender after handling the command. An acknowledgement means
+the lobby accepted the action. Durable storage can still be pending. Keep
+preset confirmation, chat and activity on their dedicated paths.
+
+Only the local Ready display is speculative. Match eligibility, permissions
+and seats come from the latest server state. Identical pending clicks are
+suppressed while distinct settings edits remain possible. On rejection the
+preview clears. If confirmation is missing after 45 seconds the client
+reconnects without repeating the command. Check the refreshed room before
+trying again. See the [socket tests](../server/tests/lobbyFeedback.test.ts)
+and [client tests](../web/tests/lobbyFeedback.test.ts).
+
 ## Game data and native clients
 
 | Change | Source and checks |

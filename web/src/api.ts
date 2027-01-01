@@ -662,7 +662,7 @@ export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'c
 export interface RoomSocketHandlers {
   onPending?: (actions: readonly ClientWsMessage[]) => void;
   onAfkWarning?: (remainingMs: number | null) => void;
-  onState: (state: RoomState) => void;
+  onState: (state: RoomState, changed?: (keyof RoomState)[]) => void;
   onChatMessage?: (message: LobbyChatMessage) => void;
   onMatchStatus: (msg: {
     status: MatchStatus;
@@ -684,6 +684,7 @@ export class RoomSocketClient {
   private closedByUser = false;
   private reconnectAttempt = 0;
   private reconnectTimer: number | null = null;
+  private supportsActions = false;
   private sequence = 0;
   private readonly pending = new Map<number, { command: ClientWsMessage; fingerprint: string; timer: number }>();
   private presetSequence = 0;
@@ -714,7 +715,7 @@ export class RoomSocketClient {
       return false;
     }
     const ws = this.ws;
-    if (!this.handlers.onPending || ['apply_preset', 'lobby_activity', 'send_chat', 'leave_room', 'close_room'].includes(msg.type)) {
+    if (!this.supportsActions || ['apply_preset', 'lobby_activity', 'send_chat', 'leave_room', 'close_room'].includes(msg.type)) {
       ws.send(JSON.stringify(msg));
       return true;
     }
@@ -832,6 +833,8 @@ export class RoomSocketClient {
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
     );
 
+    // During rolling updates a new frontend can briefly reach an older lobby.
+    this.supportsActions = false;
     let baseline: RoomState | undefined;
     let revision = 0;
     const ws = new WebSocket(wsUrl);
@@ -855,6 +858,7 @@ export class RoomSocketClient {
       if (msg.type === 'room_state') {
         baseline = msg.state;
         revision = msg.revision ?? 0;
+        this.supportsActions = revision > 0 && !!this.handlers.onPending;
         this.handlers.onState(baseline);
       } else if (msg.type === 'room_patch') {
         if (!baseline || msg.revision !== revision + 1) {
@@ -864,7 +868,7 @@ export class RoomSocketClient {
         revision = msg.revision;
         baseline = { ...baseline, ...msg.changes };
         for (const key of msg.removed) delete baseline[key];
-        this.handlers.onState(baseline);
+        this.handlers.onState(baseline, [...Object.keys(msg.changes) as (keyof RoomState)[], ...msg.removed]);
       } else if (msg.type === 'action_applied') {
         this.finishAction(msg.id);
       } else if (msg.type === 'afk_warning') {

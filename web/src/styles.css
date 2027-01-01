@@ -452,3 +452,10 @@
 @media (max-width: 540px) {
   .guide-panel .fg-heading h1 { display: none; }
 }
+
+button[data-lobby-pending],
+.launch-actions button[aria-busy="true"] {
+  cursor: progress;
+  outline: 2px solid var(--accent, #58c9f4);
+  outline-offset: 2px;
+}
