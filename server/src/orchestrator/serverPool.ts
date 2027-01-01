@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 
-import type { ServerCapacityInfo } from '@within-reason/shared';
+import type { ForwardedPort, ServerCapacityInfo } from '@within-reason/shared';
 
 export const DEFAULT_BASE_PORT = 8452;
 export const DEFAULT_MAX_GAME_SERVERS = 1;
@@ -153,10 +153,33 @@ export class ServerPool {
     this.admissionLimit = maxGameServers;
   }
 
-  setAdmissionLimit(limit: number): void {
-    if (!Number.isInteger(limit) || limit < 1 || limit > this.maxPort - this.basePort + 1) {
+  private mappings?: Map<number, number>;
+  private checking = new Set<number>();
+
+  publicPort(port: number) { return this.mappings?.get(port) ?? port; }
+
+  includes(port: number) {
+    return this.mappings ? this.mappings.has(port) : port >= this.basePort && port <= this.maxPort;
+  }
+
+  canApply(ports?: ForwardedPort[]) {
+    return [...this.byPort.keys()].every(port => ports
+      ? ports.some(p => p.containerPort === port && p.publicPort === this.publicPort(port))
+      : port >= this.basePort && port <= this.maxPort && this.publicPort(port) === port);
+  }
+
+  async checkPort<T>(port: number, check: () => Promise<T>) {
+    if (this.byPort.has(port) || this.checking.has(port)) return 'busy';
+    this.checking.add(port);
+    try { return await check(); }
+    finally { this.checking.delete(port); }
+  }
+
+  setAdmissionLimit(limit: number, ports?: ForwardedPort[]): void {
+    if (!Number.isInteger(limit) || limit < 1 || limit > Math.max(1, ports?.length ?? this.maxPort - this.basePort + 1)) {
       throw new RangeError('Admission limit outside configured UDP range');
     }
+    this.mappings = ports && new Map(ports.map(p => [p.containerPort, p.publicPort]));
     this.admissionLimit = limit;
   }
 
@@ -165,16 +188,20 @@ export class ServerPool {
   useWorkers(online: () => Set<number>) { this.online = online; }
 
   restore(roomId: string, port: number, attemptId: string, reservedAt: number) {
-    if (!Number.isInteger(port) || port < this.basePort || port > this.maxPort ||
+    if (!Number.isInteger(port) || !this.includes(port) ||
         this.byPort.has(port) || this.byRoomId.has(roomId) || this.byAttemptId.has(attemptId)) {
       throw new Error('Cannot reconcile active match with configured port pool');
     }
     return this.claim(roomId, port, attemptId, reservedAt);
   }
 
+  private *ports() {
+    if (this.mappings) yield* this.mappings.keys();
+    else for (let port = this.basePort; port <= this.maxPort; port++) yield port;
+  }
+
   /**
-   * Synchronously and atomically reserves the lowest free UDP port in
-   * `[basePort .. basePort + maxGameServers - 1]` for `roomId`.
+   * Synchronously and atomically reserves the first available configured UDP port for `roomId`.
    * Returns `null` when all slots are in use.
    * Throws `Error('ROOM_ALREADY_RESERVED')` if `roomId` already holds an active reservation.
    */
@@ -190,7 +217,8 @@ export class ServerPool {
     if (this.byPort.size >= this.admissionLimit) return null;
     const online = this.online?.();
     let chosenPort: number | null = null;
-    for (let port = this.basePort; port <= this.maxPort; port += 1) {
+    for (const port of this.ports()) {
+      if (this.checking.has(port)) continue;
       if ((!online || online.has(port)) && !this.byPort.has(port)) {
         chosenPort = port;
         break;
@@ -264,8 +292,8 @@ export class ServerPool {
   getCapacity(): ServerCapacityInfo {
     const inUse = this.byPort.size;
     const online = this.online?.();
-    const free = online ? [...online].filter(port => port >= this.basePort && port <= this.maxPort && !this.byPort.has(port)).length
-      : this.admissionLimit;
+    const free = online ? [...online].filter(port => this.includes(port) && !this.checking.has(port) && !this.byPort.has(port)).length
+      : (this.mappings?.size ?? this.maxPort - this.basePort + 1) - inUse - [...this.checking].filter(p => this.includes(p)).length;
     const available = Math.max(0, Math.min(free, this.admissionLimit - inUse));
     return {
       total: inUse + available,

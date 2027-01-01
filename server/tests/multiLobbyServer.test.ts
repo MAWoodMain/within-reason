@@ -905,13 +905,22 @@ describe('Multi-Lobby HTTP/WS Server Integration', () => {
     expect(controlled.allContexts[2]?.hostPort).toBe(8452);
   });
 
-  it('4. rejects premature GET /api/rooms/:id/launch with 409 MATCH_NOT_ACTIVE and returns assigned ports (8452, 8453) for concurrent matches', async () => {
+  it('4. rejects premature GET /api/rooms/:id/launch with 409 MATCH_NOT_ACTIVE and returns mapped public ports for concurrent matches', async () => {
     const controlled = createControlledMatchController();
     const { baseUrl, wsBaseUrl } = await startMultiLobbyApp({
       maxGameServers: 2,
       hostPort: 8452,
       matchController: controlled.controller,
     });
+
+    const configured = await fetch(baseUrl + '/api/admin/infrastructure', {
+      method: 'PUT', headers: { Authorization: 'Bearer ' + ADMIN_TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision: 0, settings: {
+        maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+        forwardedPorts: [{ publicPort: 30001, containerPort: 8452 }, { publicPort: 30007, containerPort: 8550 }],
+      } }),
+    });
+    expect(configured.status).toBe(200);
 
     const r1Res = await fetch(`${baseUrl}/api/rooms/custom`, {
       method: 'POST',
@@ -971,22 +980,23 @@ describe('Multi-Lobby HTTP/WS Server Integration', () => {
     ws2.ws.send(JSON.stringify({ type: 'start_match' }));
     await start2;
 
-    // Room 1 launch works via browser session cookie (no ?token=) and returns port 8452
+    // Room 1 launch works via browser session cookie (no ?token=) and returns the first public port
     const launch1Res = await fetch(
       `${baseUrl}/api/rooms/${r1.roomId}/launch`,
       { headers: { cookie: r1Jar.header() } },
     );
     expect(launch1Res.status).toBe(200);
     const launch1 = (await launch1Res.json()) as LaunchPayload;
-    expect(launch1.hostPort).toBe(8452);
+    expect(launch1.hostPort).toBe(30001);
 
-    // Room 2 launch via query token returns port 8453
+    // Room 2 launch via query token returns the second public port
     const launch2Res = await fetch(
       `${baseUrl}/api/rooms/${r2.roomId}/launch?token=${r2.hostToken}`,
     );
     expect(launch2Res.status).toBe(200);
     const launch2 = (await launch2Res.json()) as LaunchPayload;
-    expect(launch2.hostPort).toBe(8453);
+    expect(launch2.hostPort).toBe(30007);
+    expect(controlled.allContexts.map(ctx => ctx.hostPort)).toEqual([8452, 8550]);
   });
 
   it('5. enforces live host/editor/player permissions on WS, replay upload, and interviews without creation-secret privilege bleed', async () => {

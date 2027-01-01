@@ -281,6 +281,7 @@ export interface PoolReport {
 }
 
 export interface RuntimeSettings {
+  forwardedPorts?: import('../forwardedPorts.js').ForwardedPort[];
   scaling?: ScalingPolicy;
   maxGameServers: number;
   lobbyIdleTimeoutMinutes: number;

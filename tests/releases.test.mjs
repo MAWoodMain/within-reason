@@ -310,3 +310,16 @@ test('stale release requests cannot start a deployment',async t=>{
   assert.equal(state.job,undefined);
   assert.deepEqual(changes,[]);
 });
+
+test('scaling skips unforwarded slots except during release warmup', () => {
+  const { slots, changes, tick } = scalingFixture();
+  slots[0].enabled = false;
+  slots[1].enabled = false;
+  slots[2].state = 'exited';
+  slots[2].online = false;
+  tick(); tick(); tick();
+  assert.deepEqual(changes, [[1, 'Stop'], [2, 'Stop'], [3, 'Start']]);
+  tick(121000, true);
+  tick(1, true);
+  assert.deepEqual(changes.at(-1), [1, 'Start']);
+});

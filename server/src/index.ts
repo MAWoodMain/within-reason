@@ -143,10 +143,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         scaling: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 },
       }) },
     settings => {
-      serverPool.setAdmissionLimit(settings.maxGameServers);
+      serverPool.setAdmissionLimit(settings.maxGameServers, settings.forwardedPorts);
       roomManager.setLobbyTimeouts(settings.lobbyIdleTimeoutMinutes * 60_000, settings.hostDisconnectGraceSeconds * 1000);
     },
-    now,
+    now, serverPool,
   );
   const resilience = matchController instanceof GameController ? new Resilience(
     process.env.VITEST && !process.env.WR_GAME_DIRECTORY ? '' : path.join(path.dirname(matchArchiveService.archiveDir), 'operations'),

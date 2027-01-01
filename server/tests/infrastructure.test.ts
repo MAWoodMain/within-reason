@@ -70,3 +70,34 @@ it('validates the worker policy against admission and preserves the previous rev
     expect(infra.snapshot().settings).toEqual(defaults);
   } finally { infra.close(); }
 });
+
+it('limits admission to forwarded worker slots and protects occupied mappings', async () => {
+  const { ServerPool } = await import('../src/orchestrator/serverPool.js');
+  const pool = new ServerPool(8452, 3);
+  pool.useWorkers(() => new Set([8452, 8453, 8454]));
+  const defaults = { maxGameServers: 3, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+    scaling: { minimum: 1, spare: 1, idleMinutes: 15, automatic: true } };
+  const infra = new Infrastructure(':memory:', defaults,
+    s => pool.setAdmissionLimit(s.maxGameServers, s.forwardedPorts), Date.now, pool);
+  const pair = { publicPort: 30007, containerPort: 8454 };
+  const save = (forwardedPorts: unknown, maxGameServers = 1) => infra.update({
+    revision: infra.snapshot().revision, settings: { ...defaults, maxGameServers, forwardedPorts },
+  }, 'test');
+  try {
+    for (const invalid of [[], null, [null], [pair, { ...pair, containerPort: 8452 }],
+      [pair, { ...pair, publicPort: 9000 }], [{ ...pair, containerPort: 8455 }],
+      ...[0, 65536, 0.1, '123'].map(publicPort => [{ ...pair, publicPort }])]) expect(save(invalid)).toBe(400);
+    expect(save([pair], 3)).toBe(400);
+    expect(save([pair])).toBe(200);
+    expect(pool.getCapacity().available).toBe(1);
+    const lease = pool.reserve('one')!;
+    expect(lease.port).toBe(8454);
+    expect(pool.publicPort(lease.port)).toBe(30007);
+    expect(save([{ ...pair, publicPort: 9000 }])).toBe(423);
+    expect(infra.update({ revision: 1, settings: null }, 'test')).toBe(423);
+    expect(infra.snapshot().revision).toBe(1);
+    lease.release();
+    expect(infra.update({ revision: 1, settings: null }, 'test')).toBe(200);
+    expect(pool.getCapacity().available).toBe(3);
+  } finally { infra.close(); }
+});

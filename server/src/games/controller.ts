@@ -278,7 +278,7 @@ export class GameController implements MatchController {
       slots: Array.from({ length: maxPort - basePort + 1 }, (_, i) => {
         const port = basePort + i;
         const worker = workers.get(port);
-        return { busy: reservations.has(port) || occupied.has(port), online: !!worker?.online,
+        return { enabled: serverPool.includes(port), busy: reservations.has(port) || occupied.has(port), online: !!worker?.online,
           compatible: !!worker?.compatible, fenced: !!control.get(port)?.fenced,
           lastFinished: Number(control.get(port)?.lastFinished ?? 0) };
       }),

@@ -110,6 +110,7 @@ export function createLobby({
   }
 
   const roomManager = new RoomManager({
+    publicPort: port => serverPool.publicPort(port),
     campaignCompleted: accounts ? memberProgress : undefined,
     canHost: accounts ? (room, member) => !!accounts.owner(room, member)?.can_host : undefined,
     now,

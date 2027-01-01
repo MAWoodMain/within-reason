@@ -33,8 +33,9 @@ export function scaler(host, now = Date.now) {
       return { ...slot, restarts:container.restarts, running, timer, slot: i + 1, state: container.state };
     });
     report = { slots: containers, target, message: warming ? 'Preparing all slots for release' : 'Monitoring demand' };
-    const healthy = observed.filter(s => s.busy || (s.running && s.online && !s.fenced && (warming || s.compatible)));
-    const idle = observed.filter(s => !s.busy);
+    const eligible = observed.filter(s => warming || s.enabled !== false || s.busy);
+    const healthy = eligible.filter(s => s.busy || (s.running && s.online && !s.fenced && (warming || s.compatible)));
+    const idle = eligible.filter(s => !s.busy);
     function fence(s, fenced) {
       return host.call('fence', { slot: s.slot, revision, fenced, lastFinished: s.lastFinished }).ok;
     }
@@ -58,12 +59,16 @@ export function scaler(host, now = Date.now) {
     }
     // Always finish interrupted fences. Unraid may restart a dormant
     // container on boot. A fresh heartbeat is required before readmission.
-    const returning = idle.find(s => s.fenced && s.running && s.online);
+    const returning = observed.find(s => !s.busy && s.fenced && s.running && s.online);
     if (returning) {
       fence(returning, false);
       return false;
     }
     const due = s => !(s.timer.retry > time);
+    if (scaling && !warming) {
+      const disabled = observed.find(s => s.enabled === false && !s.busy && s.running && s.online && !s.fenced && due(s));
+      if (disabled) return act(disabled, 'Stop');
+    }
     if (guard?.allowed('replace')) {
       const crash=idle.find(s=>s.restarts>=3 && (s.state==='restarting'||s.running&&!s.online) && due(s));
       if (crash) return act(crash,'Replace');

@@ -167,6 +167,7 @@ export function timingSafeEqualStrings(a: string, b: string): boolean {
 }
 
 export interface RoomManagerOptions {
+  publicPort?: (port: number) => number;
   canHost?: (roomId: string, memberId: string) => boolean;
   /** Omit for account-free rooms. Return -1 for an unbound or deleted account. */
   campaignCompleted?: (roomId: string, memberId: string, campaign: CampaignDefinition) => number;
@@ -247,9 +248,12 @@ export class RoomManager {
   private readonly canHost: RoomManagerOptions['canHost'];
   private readonly campaignCompleted: RoomManagerOptions['campaignCompleted'];
 
+  private readonly publicPort: (port: number) => number;
+
   constructor(options: RoomManagerOptions = {}) {
     this.canHost = options.canHost;
     this.campaignCompleted = options.campaignCompleted;
+    this.publicPort = options.publicPort ?? (port => port);
     this.now = options.now ?? (() => Date.now());
     this.hostDisconnectGraceMs =
       options.hostDisconnectGraceMs ?? DEFAULT_HOST_DISCONNECT_GRACE_MS;
@@ -1507,7 +1511,7 @@ export class RoomManager {
         gameType: custom.gameType,
         mapName: custom.mapName,
         hostIp,
-        hostPort: room.activeHostPort,
+        hostPort: this.publicPort(room.activeHostPort),
         myPlayerName: sanitizeScriptPlayerName(
           slot?.claimedByName ?? member.displayName,
         ),
@@ -1522,7 +1526,7 @@ export class RoomManager {
       gameType: parsedReplay.summary.gameType,
       mapName: parsedReplay.summary.mapName,
       hostIp,
-      hostPort: room.activeHostPort,
+      hostPort: this.publicPort(room.activeHostPort),
       myPlayerName: member.displayName,
       myPasswd,
     };
@@ -2322,7 +2326,7 @@ export class RoomManager {
       mode: room.mode,
       createdAt: room.createdAt,
       hasPasscode,
-      activeHostPort: room.activeHostPort,
+      activeHostPort: room.activeHostPort == null ? null : this.publicPort(room.activeHostPort),
       replay: room.parsedReplay ? room.parsedReplay.summary : null,
       ...(customLobby ? { customLobby } : {}),
       targetFrame: room.targetFrame,

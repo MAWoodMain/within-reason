@@ -1,3 +1,5 @@
+import { portPoolError } from '@within-reason/shared';
+import type { ServerPool } from './serverPool.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import type { InfrastructureStatus, RuntimeSettings, ReleaseAction, ReleaseStatus } from '@within-reason/shared';
@@ -19,6 +21,7 @@ export class Infrastructure {
     private readonly defaults: RuntimeSettings,
     private readonly apply: (settings: RuntimeSettings) => void,
     private readonly now: () => number,
+    private readonly pool?: ServerPool,
   ) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
@@ -35,7 +38,13 @@ export class Infrastructure {
       this.overrides = JSON.parse(String(last.overrides));
     }
     this.settings = { ...defaults, ...this.overrides };
-    this.settings.maxGameServers = Math.min(defaults.maxGameServers, this.settings.maxGameServers);
+    if (defaults.scaling && pool && this.settings.forwardedPorts) {
+      const { basePort, maxPort } = pool.getCapacity();
+      // Never silently fall back to unforwarded slots after a host resize.
+      this.settings.forwardedPorts = this.settings.forwardedPorts.filter(
+        p => p.containerPort >= basePort && p.containerPort <= maxPort);
+    }
+    this.settings.maxGameServers = Math.max(1, Math.min(this.settings.forwardedPorts?.length ?? defaults.maxGameServers, this.settings.maxGameServers));
     if (this.defaults.scaling && this.settings.scaling) {
       const maximum = this.settings.maxGameServers;
       this.settings.scaling = { ...this.settings.scaling, minimum: Math.min(this.settings.scaling.minimum, maximum),
@@ -83,7 +92,14 @@ export class Infrastructure {
     const requested = body.settings;
     const overrides: Partial<RuntimeSettings> = {};
     if (requested !== null) {
-      if (typeof requested !== 'object' || Object.keys(requested).length !== keys.length + Number(!!this.defaults.scaling)) return 400;
+      if (typeof requested !== 'object') return 400;
+      const hasPorts = 'forwardedPorts' in requested;
+      if (Object.keys(requested).length !== keys.length + Number(!!this.defaults.scaling) + Number(hasPorts)) return 400;
+      const ports = hasPorts ? (requested as RuntimeSettings).forwardedPorts : this.settings.forwardedPorts;
+      if (ports !== undefined) {
+        if (portPoolError(ports, this.defaults.scaling ? this.pool?.getCapacity() : undefined)) return 400;
+        overrides.forwardedPorts = ports;
+      }
       if (this.defaults.scaling) {
         const { scaling, maxGameServers } = requested as RuntimeSettings;
         if (!scaling || typeof scaling !== 'object' || Object.keys(scaling).length !== 4 ||
@@ -96,14 +112,15 @@ export class Infrastructure {
       }
       for (const key of keys) {
         const value = (requested as Record<string, unknown>)[key];
-        const max = key === 'maxGameServers' ? this.defaults.maxGameServers :
+        const max = key === 'maxGameServers' ? (ports?.length ?? this.defaults.maxGameServers) :
           key === 'lobbyIdleTimeoutMinutes' ? 1440 : 3600;
         if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 ||
-            (value > max && value !== this.defaults[key])) return 400;
+            (value > max && (key === 'maxGameServers' || value !== this.defaults[key]))) return 400;
         if (value !== this.defaults[key]) overrides[key] = value;
       }
     }
     const after = { ...this.defaults, ...overrides };
+    if (this.pool && !this.pool.canApply(after.forwardedPorts)) return 423;
     const entry: Entry = {
       revision: this.revision + 1, at: this.now(), actor,
       before: this.settings, after, reset: requested === null,

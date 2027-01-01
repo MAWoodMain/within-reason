@@ -1009,8 +1009,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       typeof actor === 'string' ? actor : actor?.admin ? actor.id : 'Admin session');
     if (status === 409) {
       res.status(status).json({ message: 'Settings changed. Reload before saving.' });
+    } else if (status === 423) {
+      res.status(status).json({ message: 'Keep the same public and container ports for active games.' });
     } else if (status === 400) {
-      res.status(status).json({ message: 'Check the capacity and timeout ranges.' });
+      res.status(status).json({ message: 'Check the UDP mappings, capacity and timeout ranges.' });
     } else {
       res.json(infrastructureStatus());
     }
