@@ -4,7 +4,7 @@ Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) an
 
 ---
 
-The [browser client proposal](docs/BROWSER_CLIENT_PLAN.md) outlines the simulation and rendering experiments needed before implementation.
+The [browser client proposal](docs/BROWSER_CLIENT_PLAN.md) describes optional integrations with the separate Recoil Web project.
 
 ## Where to leave updates
 
