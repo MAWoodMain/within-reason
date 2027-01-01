@@ -19,6 +19,10 @@ def bake(uid):
         origin = factory.parts[parent][1] if parent else pivot
         vertices, indices = {}, []
         for triangle in bm.calc_loop_triangles():
+            # Clamped bevels on narrow trim can leave coincident corners.
+            a, b, c = (loop.vert.co - pivot for loop in triangle)
+            if (b-a).cross(c-a).length_squared < 1e-12:
+                continue
             for loop in triangle:
                 u, v = loop[layer].uv
                 corner = (*(loop.vert.co - pivot), *loop.face.normal, u, 1-v)

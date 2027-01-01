@@ -1,5 +1,6 @@
 local roster = VFS.Include("gamedata/zzz_union_chassis.lua")
 local plans = VFS.Include("gamedata/zzz_union_plans.lua")
+local fire = VFS.Include("gamedata/zzz_union_fire.lua")
 local arm = VFS.Include("gamedata/zzz_union_weapons.lua")
 
 -- Keep stock assembly costs. A new line starts slightly slower and earns
@@ -62,6 +63,24 @@ local scales = {
     uwmme = "58 42 58", uwmmm = "72 38 58",
     nanotc = "31 32 31", nanotcplat = "31 50 31",
 }
+-- The transport, strategic weapons and heavy walkers keep their COB
+-- interfaces for cargo, stockpiling and trajectory selection.
+local scripts = {
+    builder = {"ck", "ack", "rectr", "cv", "acv", "ca", "aca", "cs", "acsub"},
+    bot = {"pw", "rock", "ham", "jeth", "war", "fast", "zeus", "fido", "snipe", "aak", "spid"},
+    truck = {"fav", "art", "janus", "sam", "pincer", "croc", "mart", "merl", "york", "seer"},
+    air = {"peep", "fig", "thund", "kam", "pnix", "lance", "hawk", "awac"},
+    fleet = {"decade", "pt", "pship", "sub", "subk", "crus", "aas", "bats", "mship"},
+    signal = {"arad", "jamt", "frad", "ason"},
+}
+for script, keys in pairs(scripts) do
+    for _, key in ipairs(keys) do
+        local def = roster[key]
+        def.script = "zzz_union_" .. script .. ".lua"
+        def.usepiececollisionvolumes = nil
+        if script == "bot" or script == "truck" then def.collisionvolumeoffsets = "0 0 0" end
+    end
+end
 local units = {}
 for name, def in pairs(roster) do
     local id = "zzz_union_" .. name
@@ -70,13 +89,14 @@ for name, def in pairs(roster) do
     if def.sounds then
         def.sounds.select, def.sounds.ok = nil, nil
     end
+    def.objectname = id .. ".s3o"
+    def.buildpic = id .. ".png"
+    def.customparams.model_author = "Within Reason"
+    def.customparams.normaltex = nil
+    fire(def, name)
     if dimensions[name] or buildings[name] then
-        def.objectname = id .. ".s3o"
-        def.buildpic = id .. ".png"
         def.collisionvolumeoffsets = "0 0 0"
         def.usepiececollisionvolumes = nil
-        def.customparams.model_author = "Within Reason"
-        def.customparams.normaltex = nil
         if buildings[name] then
             def.customparams.usebuildinggrounddecal = false
             if buildings[name] ~= true then def.script = "zzz_union_" .. buildings[name] end

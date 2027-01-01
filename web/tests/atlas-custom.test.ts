@@ -84,7 +84,7 @@ describe('Custom field guide snapshot', () => {
     expect([...reached].sort()).toEqual(custom.map(u => u.id).filter(id => id.startsWith('zzz_union_')).sort());
     const appliances = [...reached].map(id => byId.get(id)!).filter(unit =>
       unit.model?.url.includes('/atlas-media/zzz_union_foreman/objects3d/'));
-    expect(appliances).toHaveLength(40);
+    expect(appliances).toHaveLength(108);
     for (const unit of appliances) {
       expect(unit.image).toContain('/atlas-media/zzz_union_foreman/unitpics/');
       expect(unit.model?.url).toContain('/' + unit.id + '.s3o');

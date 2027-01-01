@@ -9,22 +9,13 @@ end
 -- BAR handles positional weapon sounds separately. Only the owner hears
 -- these local controls and only when unit sounds are enabled.
 local voice, factory = {}, {}
-local appliances = {
-    foreman = true, roomba = true, spin = true, toaster = true,
-    fridge = true, fryer = true, dishwasher = true, blender = true,
-    lab = true, vp = true, ap = true, sy = true, alab = true, avp = true, aap = true, asy = true, shltx = true,
-    mex = true, moho = true, makr = true, mmkr = true, mstor = true, estor = true, drag = true, rad = true,
-    solar = true, win = true, advsol = true, geo = true, fus = true, afus = true,
-    tide = true, fmkr = true, uwms = true, uwes = true, uwfus = true, uwmme = true, uwmmm = true,
-    nanotc = true, nanotcplat = true,
-}
 
 function widget:Initialize()
     for id, def in pairs(UnitDefs) do
         local key = def.name:match("^zzz_union_(.+)$")
         if key then
             if def.customParams.union_line then factory[id] = true end
-            voice[id] = appliances[key] and key or (factory[id] and "line" or "power")
+            voice[id] = key
         end
     end
 end

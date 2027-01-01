@@ -6,7 +6,7 @@
 // Air trials: --interceptors or --escort. Full matches: --campaign [--reverse] [--ajax] [--late] or --barb.
 // Pelagic production and abilities: --pelagic. Combat: --pelagic-air, --pelagic-naval or --pelagic-coast [--seed=N].
 // Append --pelagic to a deployment, Quick Start, grid or classic check to select The Harbourmaster.
-// Union production: --union [--picker|--classic|--grid]. Combat: --union --special [--sea].
+// Union production: --union [--picker|--classic|--grid|--models]. Combat: --union --special [--sea].
 // Append --union to --starts or --quick-* for a Union / Dust pairing.
 // All-pairs combat: --normal-arena [--counters] [--union] [--pelagic] [--seed=N].
 // Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--opening=scouts|raiders [--peace]] [--seed=N].
@@ -88,7 +88,7 @@ const sea = naval || mechanics || deployment === 'sea' || deployment === 'coast'
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
 const flags = special && union ? ['--union', '--special', '--sea']
-  : production ? ['--union', '--picker']
+  : production ? ['--union', picker ? '--picker' : '--models']
   : deployment ? ['--starts=' + deployment]
   : naval ? [args[0], '--seed=' + seed]
   : arena ? ['--normal-arena', '--seed=' + seed]
@@ -115,6 +115,7 @@ const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario]
 const observerFile = mechanics ? 'verify-pelagic.lua'
   : naval ? `verify-${trial}.lua`
   : airTrial ? 'verify-votive-dogfights.lua'
+  : production && args.includes('--models') ? 'verify-union-models.lua'
   : production ? 'verify-union.lua'
   : special ? 'verify-union-special.lua'
   : deployment ? 'verify-faction-starts.lua'

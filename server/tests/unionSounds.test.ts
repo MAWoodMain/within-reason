@@ -5,17 +5,12 @@ import { runLuaFixture } from './luaFixture.js';
 
 const pack = resolve(import.meta.dirname, '../../mutators/units/zzz_union_foreman');
 const machines = ['foreman', 'roomba', 'spin', 'toaster', 'fridge', 'fryer', 'dishwasher', 'blender'];
-const buildings = [
-  'lab', 'vp', 'ap', 'sy', 'alab', 'avp', 'aap', 'asy', 'shltx',
-  'mex', 'moho', 'makr', 'mmkr', 'mstor', 'estor', 'drag', 'rad',
-  'solar', 'win', 'advsol', 'geo', 'fus', 'afus',
-  'tide', 'fmkr', 'uwms', 'uwes', 'uwfus', 'uwmme', 'uwmmm',
-  'nanotc', 'nanotcplat',
-];
+const names = JSON.parse(readFileSync(resolve(pack, '../../features/factions/language/en/zzz_union.json'), 'utf8')).units.names;
+const roster = Object.keys(names).map(id => id.slice('zzz_union_'.length)).filter(key => !machines.includes(key));
 
 it('ships distinct mono PCM effects for each appliance and command with room for overlapping shots', () => {
   const clips = [
-    ...machines, ...buildings, 'line', 'power', 'ready', 'move', 'attack', 'build',
+    ...machines, ...roster, 'line', 'power', 'ready', 'move', 'attack', 'build',
     ...machines.map(name => name + '_fire'),
   ];
   const distinct = new Set<string>();
@@ -72,7 +67,7 @@ it('plays only local Union controls and rings once per capped production run', (
     for id, name in ipairs({${machines.map(m => JSON.stringify(m)).join(', ')}}) do
         UnitDefs[id] = {name = "zzz_union_" .. name, customParams = {}}
     end
-    for id, name in ipairs({${buildings.map(m => JSON.stringify(m)).join(', ')}}) do
+    for id, name in ipairs({${roster.map(m => JSON.stringify(m)).join(', ')}}) do
         UnitDefs[id + 100] = {name = "zzz_union_" .. name, customParams = {}}
     end
     dofile("mutators/units/zzz_union_foreman/luaui/widgets/zzz_union_chimes.lua")
@@ -90,12 +85,12 @@ it('plays only local Union controls and rings once per capped production run', (
     assert(not played)
     widget:SelectionChanged({12})
     heard("vp")
-    for id = 101, 100 + ${buildings.length} do
+    for id = 101, 100 + ${roster.length} do
         widget:SelectionChanged({id})
         heard(UnitDefs[id].name:sub(11))
     end
     widget:SelectionChanged({13})
-    heard("power")
+    heard("cv")
     assert(widget:CommandNotify(CMD.MOVE) == false)
     widget:CommandNotify(CMD.ATTACK) -- suppress rapid repeat
     heard("move")

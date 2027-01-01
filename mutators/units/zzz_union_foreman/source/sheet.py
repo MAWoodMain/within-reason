@@ -3,9 +3,11 @@ from PIL import Image, ImageDraw, ImageFont
 from paint import CACHE, ROOT, UNITS
 
 ink, cream, gold = '#101c25', '#fff2d6', '#ffbc22'
+
+
 def sheet(start, filename):
     units = list(UNITS.items())[start:start+8]
-    page = Image.new('RGB', (1490, 1700), ink)
+    page = Image.new('RGB', (1490, 100 + 400*((len(units)+1)//2)), ink)
     draw = ImageDraw.Draw(page)
     title = ImageFont.truetype('DejaVuSans-Bold.ttf', 36)
     label = ImageFont.truetype('DejaVuSans-Bold.ttf', 24)
@@ -27,5 +29,6 @@ def sheet(start, filename):
     page.save(ROOT / 'source' / filename, quality=93)
 
 
-for start in range(0, len(UNITS), 8):
-    sheet(start, 'union.jpg' if not start else f'union-{start//8+1}.jpg')
+if __name__ == "__main__":
+    for start in range(0, len(UNITS), 8):
+        sheet(start, 'union.jpg' if not start else f'union-{start//8+1}.jpg')
