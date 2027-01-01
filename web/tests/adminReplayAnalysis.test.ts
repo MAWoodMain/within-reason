@@ -1,3 +1,5 @@
+import { MapCachePanel } from '../src/features/admin/MapCachePanel.js';
+import { adminLocation, adminPath } from '../src/features/admin/navigation.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ReplayServiceStatus } from '@within-reason/shared';
 import { ReplayAnalysis } from '../src/features/admin/ReplayAnalysis.js';
@@ -109,20 +111,25 @@ describe('replay analysis administration', () => {
   });
 });
 
-it('preloads maps independently of replay collection settings',async()=>{
+
+it('links replay analysis to the infrastructure cache with independent actions',async()=>{
   createFakeDom();
-  const fetch = vi.fn<typeof globalThis.fetch>(async (_, init) => respond({
-    ...status,mapCache:{enabled:init?.method==='PUT',ready:12,total:229,bytes:2048,failed:0,phase:'preloading'},
-  }));
+  const cache={enabled:false,ready:12,total:229,bytes:2048,failed:0,phase:'off',maps:[],freeBytes:3000,diskBytes:2048};
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url,init) => respond(String(url).includes('infrastructure')
+    ? {...cache,enabled:init?.method==='POST'} : {...status,mapCache:cache}));
   vi.stubGlobal('fetch',fetch);
   const panel = new ReplayAnalysis(vi.fn());
+  const page = new MapCachePanel(vi.fn());
   try {
     await flushMicrotasks();
     expect(collectText(panel.root as unknown as FakeNode)).toContain('12 / 229');
-    button(panel.root,'Preload all maps').click();
+    expect(button(panel.root,'Preload all maps')).toBeUndefined();
+    expect(button(panel.root,'Manage in Infrastructure').attrs.href).toBe('/admin/infrastructure/map-cache');
+    expect(adminLocation({pathname:adminPath('map-cache'),hash:'',search:''}).tab).toBe('map-cache');
+    button(page.root,'Preload all maps').click();
     await flushMicrotasks();
-    expect(fetch).toHaveBeenLastCalledWith('/api/admin/replay-analysis/map-cache',
-      expect.objectContaining({method:'PUT',body:'{"enabled":true}'}));
-    expect(button(panel.root,'Stop preloading')).toBeDefined();
-  } finally { panel.destroy(); }
+    expect(fetch).toHaveBeenLastCalledWith('/api/admin/infrastructure/map-cache',
+      expect.objectContaining({method:'POST',body:'{"action":"enable"}'}));
+    expect(button(page.root,'Stop preloading')).toBeDefined();
+  } finally { panel.destroy(); page.destroy(); }
 });

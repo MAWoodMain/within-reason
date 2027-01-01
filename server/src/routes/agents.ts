@@ -1,3 +1,4 @@
+import { cacheHandler } from '../orchestrator/mapCache.js';
 import express, { type RequestHandler, type Response } from 'express';
 import { directorActions, type Scope } from '@within-reason/shared';
 import type { AdminRoutesDeps } from '../archive/adminRoutes.js';
@@ -148,6 +149,11 @@ export function registerAgentRoutes(app: express.Express, admin: express.Router,
   });
   // Reuse the fixed window and small-group suppression. No detail or replay routes.
   api.use('/matches', allow('match summary', 'matches.summary'), diagnosticsRouter(deps.matchArchiveService, false));
+  if (deps.mapCache) {
+    const maps = cacheHandler(deps.mapCache);
+    api.get('/map-cache', allow('map cache', 'health.read'), maps);
+    api.post('/map-cache', allow('map cache change', 'maps.manage'), maps);
+  }
   api.post('/scale', allow('scale', 'workers.scale'), (req, res) => {
     const { revision, spare } = req.body;
     const { settings } = infra.snapshot();

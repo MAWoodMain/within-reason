@@ -33,11 +33,15 @@ In Unraid WebGUI → **Docker** → **Add Container**:
 
 ### Optional shared map cache
 
-Enable **Admin → Replay analysis → Preload all maps** to fetch the current official BAR live catalogue into the lobby’s existing asset cache. Leave it off for on-demand downloads. Independent game slots must mount the same cache at `/data/cache`. Each dedicated and headless process links the selected archive from `maps/` when preloading is enabled and the name matches. Unknown names retain the normal asset lookup. Packaged scenario maps keep their existing version checks. Players still need their own copies.
+Enable **Admin → Infrastructure → Map cache → Preload all maps** to fetch the current official BAR live catalogue into the lobby’s existing asset cache. Leave it off for on-demand downloads. Independent game slots must mount the same cache at `/data/cache`. Each dedicated and headless process links the selected archive from `maps/` when preloading is enabled and the name matches. Unknown names retain the normal asset lookup. Packaged scenario maps keep their existing version checks. Players still need their own copies.
 
 On 31 December 2026 the 229 live archives totalled 21.43 GB (19.96 GiB). Allow at least 26 GiB free for a fresh install, plus space for retained versions, game packages, logs and replays. The loader reserves 5 GiB and allows up to 512 MiB for a single download. The catalogue can grow. Stopping preloading keeps downloaded files. Existing files with mismatched digests are reported as failures and left untouched.
 
 The switch persists as `.preload-live-maps` in the asset cache. On startup and daily, the lobby verifies files against the official index, downloading one missing archive at a time while idle. A running transfer can finish when play starts. Failures retry after 30 minutes. Progress is per scan. The [analysis worker](STRATEGY_LIBRARY.md) can request its assigned map from the same cache with its scoped credential.
+
+Open `/admin/infrastructure/map-cache` to check disk usage, free space, catalogue progress and per-file failures. **Refresh catalogue** checks the latest official list. With preloading off it only verifies existing files and reports missing archives. With it on, the scan downloads missing maps. Use **Verify** to check a single file or **Re-download** to stage a replacement. A failed transfer leaves the existing file untouched. The administrator endpoint is `GET/POST /api/admin/infrastructure/map-cache`. [CLI commands and permissions](AGENT_ACCESS.md#map-cache) use the same cache.
+
+**Preview unused versions** lists previously verified files absent from the current catalogue. **Preview full cleanup** includes current verified files too and requires preloading off. Both require an idle server, a catalogue fetched within 24 hours and confirmation of the exact list within five minutes. Refresh first if no current inventory is available. Changed files, unknown local archives and bundled campaign maps are excluded. Old versions may be needed for replaying older games. Review the list before deletion. The verification index lives alongside the switch in `.verified-live-maps.json`.
 
 ### Environment Variables
 

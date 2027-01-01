@@ -1,4 +1,4 @@
-import { MapCache } from './mapCache.js';
+import type { MapCache } from '../orchestrator/mapCache.js';
 import { open } from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { constants, statfsSync } from 'node:fs';
@@ -15,8 +15,6 @@ export interface ServiceEnvironment {
   now: () => number;
   serverPool: ServerPool;
   strategyPath: string;
-  cacheDir: string;
-  onClose: (handler:()=>void)=>void;
   maintenance: () => boolean;
   busy: () => boolean;
 }
@@ -25,7 +23,7 @@ type Block = ReplayServiceStatus['blocked'];
 
 // No timers, downloads, engine processes or writes on the match start path.
 // A reservation that starts and ends between two polls still cancels the job.
-function admission(env: ServiceEnvironment) {
+export function admission(env: ServiceEnvironment) {
   let generation = env.serverPool.reservationGeneration;
   let resumeAt = 0;
   return (): Block => {
@@ -88,14 +86,12 @@ function verify(game: StrategyAnalysis, c: ReplayCandidate) {
   }
 }
 
-export function replayService(store: StrategyStore, env: ServiceEnvironment, configured: boolean) {
+export function replayService(store: StrategyStore, env: ServiceEnvironment, configured: boolean, maps: MapCache) {
   const admin = express.Router();
   const worker = express.Router();
   const queue = new ReplayScheduler(store.db, env.now);
   const check = admission(env);
   const summary = librarySummary(store);
-  const maps = new MapCache(env.cacheDir, () => !!check());
-  env.onClose(() => maps.close());
   function gate() {
     const reason = configured ? check() : 'unconfigured';
     if (reason) queue.interrupt();
@@ -120,13 +116,6 @@ export function replayService(store: StrategyStore, env: ServiceEnvironment, con
   admin.put('/', (req, res) => {
     if (!configured && req.body?.enabled) throw new StrategyStoreError(409, 'Configure a replay import credential first.');
     queue.configure(req.body);
-    res.json(status());
-  });
-  admin.put('/map-cache', (req,res) => {
-    if (typeof req.body?.enabled !== 'boolean' || Object.keys(req.body).length !== 1) {
-      throw new StrategyStoreError(400, 'Expected only the map cache switch.');
-    }
-    maps.configure(req.body.enabled);
     res.json(status());
   });
   admin.post('/scan', (_req, res) => {
