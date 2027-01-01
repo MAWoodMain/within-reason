@@ -4,6 +4,8 @@ Start with the [repository workflow](AGENTS.md#working-across-multiple-chats) an
 
 ---
 
+The [browser client proposal](docs/BROWSER_CLIENT_PLAN.md) outlines the simulation and rendering experiments needed before implementation.
+
 ## Where to leave updates
 
 Keep feature details with their implementation guides. Update this index when a workflow, capability or link changes. See [adding modes](docs/GAME_MODE_AGENT_GUIDE.md), [TD experiments](docs/TD_BALANCE_PLAN.md), [Skyfair](docs/SKYFAIR_HANDOFF.md) and [campaign production](docs/ORDER_CAMPAIGN_PRODUCTION.md). Independent [player notes](AGENTS.md#updating-the-player-changelog-changelogmd) can ship alongside a branch without editing a shared heading.

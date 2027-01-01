@@ -652,6 +652,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
+| **[Browser client feasibility](docs/BROWSER_CLIENT_PLAN.md)** | Review the proposed local GPU replay viewer and path to multiplayer. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Public replay analysis](docs/STRATEGY_LIBRARY.md#machine-workflow)** | Import screened public duels, publish strategies with evidence and export observations for tuning. |
