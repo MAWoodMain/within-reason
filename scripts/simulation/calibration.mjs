@@ -28,7 +28,8 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
     const opening = away === 'cortex' ? 'mirror' : away === 'armada' ? 'flea' :
       args.includes('--one-technical') ? 'one' : 'two';
     const routes = args.includes('--routes');
-    const approach = peace ? 'hold' : args.includes('--outer') ? 'outer' : 'standard';
+    const approach = peace ? 'hold' : args.includes('--outer') ? 'outer' :
+      args.includes('--shared-centre') ? 'shared-centre' : 'standard';
     const key = [seed, reverse, peace, opening, routes, approach].join(',');
     if (keys.has(key)) throw new Error('Duplicate trial ' + key);
     keys.add(key);
@@ -85,6 +86,9 @@ export function calibrationRows(logs, { recoverGameOver = false } = {}) {
         const reached = own.filter(e => e.kind === 'gate');
         const expected = team && away === 'dust' && !peace ? (opening === 'one' ? 1 : 2) : null;
         if ((expected && issued.length !== expected) || reached.length > issued.length ||
+            new Set(issued.map(e => e.unit)).size !== issued.length ||
+            new Set(reached.map(e => e.unit)).size !== reached.length ||
+            (team && approach === 'shared-centre' && issued.some(e => +e.x !== 2960 || +e.z !== 2960)) ||
             reached.some(e => !issued.some(a => a.unit === e.unit && +a.t <= +e.t))) {
           throw new Error('Invalid attack route telemetry ' + key);
         }

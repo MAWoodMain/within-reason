@@ -995,18 +995,17 @@ export async function fetchAdminVersion(): Promise<AdminDeploymentVersion> {
 
 export async function adminReplayAnalysis(
   signal: AbortSignal,
-  change?: ReplaySettings | 'scan' | {preload:boolean},
+  change?: ReplaySettings | 'scan',
 ): Promise<ReplayServiceStatus> {
   const scan = change === 'scan';
-  const cache = typeof change === 'object' && 'preload' in change;
-  const response = await fetch('/api/admin/replay-analysis' + (scan ? '/scan' : cache ? '/map-cache' : ''), {
+  const response = await fetch('/api/admin/replay-analysis' + (scan ? '/scan' : ''), {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
     method: scan ? 'POST' : change ? 'PUT' : 'GET',
     ...(change && {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(scan ? {} : cache ? {enabled:change.preload} : change),
+      body: JSON.stringify(scan ? {} : change),
     }),
   });
   return parseJsonResponse<ReplayServiceStatus>(response);
@@ -1218,4 +1217,12 @@ export async function requestRelease(signal: AbortSignal, revision: number, acti
     headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ revision, action }),
   });
   if (!response.ok) throw new Error('Release request rejected. Refresh and try again.');
+}
+
+export async function adminMapCache(signal: AbortSignal, command?: import('@within-reason/shared').MapCacheCommand) {
+  const response = await fetch('/api/admin/infrastructure/map-cache', {
+    signal, credentials:'same-origin', cache:'no-store',
+    ...(command && {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(command)}),
+  });
+  return parseJsonResponse<import('@within-reason/shared').MapCacheReport>(response);
 }

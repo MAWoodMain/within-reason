@@ -38,7 +38,7 @@ For [sustained expansion and Technical comparisons](../docs/OPENING_CALIBRATION.
 snapshots. Use the Cortex mirror to check stock timings before comparing Dust queues.
 
 [Route trials](../docs/EXPANSION_ROUTES.md) add opt-in persistent expansion and outer
-attacks. [route-pairs.mjs](simulation/route-pairs.mjs) checks and compares complete
+attacks. The [Flea transfer](../docs/DEATH_VALLEY_FLEAS.md) adds --shared-centre for two attacking Technicals. [route-pairs.mjs](simulation/route-pairs.mjs) checks and compares complete
 mirrored Dust matrices. [ravaged-routes.mjs](simulation/ravaged-routes.mjs) summarizes
 observed midline crossings in the private replay evidence.
 

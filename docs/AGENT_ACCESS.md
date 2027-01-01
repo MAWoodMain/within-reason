@@ -35,7 +35,7 @@ Use the credential only as an Authorization bearer on the agent and monitor APIs
 | --- | --- | --- |
 | Signed in | GET /rooms (counts and modes), GET /presets | |
 | Can host | Player grants | POST /presets with name and modOptions, create only |
-| Admin | GET /status, /history, /releases and /matches/summary?mode=td, POST /scale | [Approval requests and automation controls](AUTOMATION.md) |
+| Admin | GET /status, /history, /map-cache, /releases and /matches/summary?mode=td, POST /scale | POST /map-cache with maps.manage, [Approval requests and automation controls](AUTOMATION.md) |
 
 Send JSON for writes. Scaling takes revision from /status and spare from zero to the configured maximum. Automatic scaling must be on. This changes the spare target only. Releases take revision from /releases and the exact full sha of the candidate or previous release. A 202 queues a request for a separate administrator to approve. Use /api/v1/monitor/automation for these proposals. Direct agent deploy and rollback endpoints return 410. On 409 read current state and review before retrying. Unhealthy service recovery stays with the controller. Direct restarts, personal match data, raw logs, arbitrary host commands, credentials and backup restores are outside this API.
 
@@ -44,3 +44,20 @@ Accounts hold credential digests, permissions and the latest 10,000 audit events
 See [operations notifications](NOTIFICATIONS.md) for account subscriptions, escalation and scheduled reports.
 
 See [development feedback](DEVELOPMENT_FEEDBACK.md) for private issues, matched release comparisons and reviewed publication.
+
+## Map cache
+
+The [Infrastructure page](UNRAID_DEPLOY.md#optional-shared-map-cache) and CLI operate on the same shared storage. Use `health.read` for status and list. Changes and cleanup previews require the optional administrator grant `maps.manage`. Existing devices keep their original permissions. Pair again to add the grant. The agent API uses GET and POST at `/api/v1/agents/map-cache`.
+
+~~~sh
+wr map-cache status --json
+wr map-cache list --json
+wr map-cache enable
+wr map-cache refresh
+wr map-cache verify otago_1.43.sd7
+wr map-cache download otago_1.43.sd7
+wr map-cache unused
+wr map-cache unused --confirm PREVIEW_TOKEN
+~~~
+
+Use the exact filename from list. Refresh and individual checks run in the background. Check status again for the outcome. **download** also replaces an existing file after validation. **unused** previews retired versions. To remove all verified copies, run `wr map-cache disable`, then `wr map-cache clear`. Inspect the preview and submit `wr map-cache clear --confirm PREVIEW_TOKEN` only if those files should be removed. A new preview supersedes the previous one. Expired or changed plans require a fresh preview.

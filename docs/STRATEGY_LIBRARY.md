@@ -16,11 +16,11 @@ The initial detectors cover three extractors before the factory, two Fleas first
 
 ## Autonomous collection
 
-The optional [shared map cache](UNRAID_DEPLOY.md#optional-shared-map-cache) operates independently of collection. The worker uses its local verified copy first. On a miss it can request the current observation’s archive from the lobby with its existing import credential and lease. The parent checks the reviewed SHA-256 before saving it. The observer still verifies the map and can fall back to the official CDN. Only maps needed for analysis are copied to a separate worker. Update `scripts/public-replays/service.py` on that machine when enabling this feature.
+The optional [shared map cache](UNRAID_DEPLOY.md#optional-shared-map-cache) operates independently of collection. Replay analysis shows its status and links to Infrastructure. The worker uses its local verified copy first. On a miss it can request the current observation’s archive from the lobby with its existing import credential and lease. The parent checks the reviewed SHA-256 before saving it. The observer still verifies the map and can fall back to the official CDN. Only maps needed for analysis are copied to a separate worker. Update `scripts/public-replays/service.py` on that machine when enabling this feature.
 
 ### Rolling out the shared cache and replay fixes
 
-1. Deploy the lobby and game servers. In **Admin → Replay analysis**, enable **Preload all maps** and check the verified count, size and failures after the scan. An existing opt-in marker starts a scan automatically. Turning collection off leaves map preloading independent.
+1. Deploy the lobby and game servers. In **Admin → Infrastructure → Map cache**, enable **Preload all maps** and check the verified count, size and failures after the scan. An existing opt-in marker starts a scan automatically. Turning collection off leaves map preloading independent.
 2. Update the dedicated worker from the same revision, including the complete `scripts/public-replays/` directory and `server/src/strategy/duelMaps.json`. Preserve the candidate index, verified maps and pseudonym key. Restart the worker between leases. No new permission is required.
 3. Check the worker heartbeat and recent results. A cached map is offered only for its assigned observation. The worker can use a local copy or the official CDN during a lobby rollback. Previous failures remain in the rolling totals even after a successful retry.
 

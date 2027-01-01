@@ -1,3 +1,4 @@
+import type { MapCache } from '../orchestrator/mapCache.js';
 import express, { type Request, type RequestHandler, type Response } from 'express';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -90,7 +91,7 @@ function found(res: Response, value: unknown) {
 }
 
 export function registerStrategyRoutes(app: express.Express, store: StrategyStore,
-  credentials: { strategyToken: string; replayImportToken: string }, mapMetadata: MapMetadataResolver, env: ServiceEnvironment) {
+  credentials: { strategyToken: string; replayImportToken: string }, mapMetadata: MapMetadataResolver, env: ServiceEnvironment, mapCache: MapCache) {
   const router = express.Router();
   const agent = authorize(credentials.strategyToken);
   let importing = false;
@@ -150,7 +151,7 @@ export function registerStrategyRoutes(app: express.Express, store: StrategyStor
     res.type('application/x-ndjson');
     await pipeline(Readable.from(records()), res);
   });
-  const service = replayService(store, env, !!credentials.replayImportToken);
+  const service = replayService(store, env, !!credentials.replayImportToken, mapCache);
   const importer = authorize(credentials.replayImportToken);
   router.use('/worker', importer, service.worker);
   router.post('/worker/import', async (req, res) => {

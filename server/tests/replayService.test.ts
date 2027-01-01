@@ -125,12 +125,12 @@ it('idle polling cannot prevent maintenance or continue work through a deploymen
 it('requires administrator access and a current worker lease for cached maps',async()=>{
   await start();
   const job = await queue();
-  const toggle = (token:string,body:unknown) => fetch(base+'admin/replay-analysis/map-cache',{
-    method:'PUT',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),
+  const toggle = (token:string,body:unknown) => fetch(base+'admin/infrastructure/map-cache',{
+    method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(body),
   });
-  expect((await toggle(replayImportToken,{enabled:true})).ok).toBe(false);
+  expect((await toggle(replayImportToken,{action:'enable'})).ok).toBe(false);
   expect((await toggle(adminToken,{enabled:true,url:'https://example.org'})).status).toBe(400);
-  expect((await toggle(adminToken,{enabled:false})).status).toBe(200);
+  expect((await toggle(adminToken,{action:'disable'})).status).toBe(200);
   expect((await worker('map',{lease:job.lease},adminToken)).status).toBe(401);
   expect((await worker('map',{lease:'invalid'})).status).toBe(404);
   expect((await worker('map',{lease:job.lease})).status).toBe(404);
@@ -148,9 +148,9 @@ it('serves the assigned verified archive and rejects stale leases',async()=>{
     return network(url,init);
   });
   try {
-    const res = await fetch(base+'admin/replay-analysis/map-cache',{
-      method:'PUT',headers:{authorization:'Bearer '+adminToken,'content-type':'application/json'},
-      body:JSON.stringify({enabled:true}),
+    const res = await fetch(base+'admin/infrastructure/map-cache',{
+      method:'POST',headers:{authorization:'Bearer '+adminToken,'content-type':'application/json'},
+      body:JSON.stringify({action:'enable'}),
     });
     expect(res.ok).toBe(true);
     await vi.waitFor(async()=>expect((await (await admin()).json() as ReplayServiceStatus).mapCache?.ready).toBe(1));

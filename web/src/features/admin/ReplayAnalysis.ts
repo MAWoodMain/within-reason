@@ -179,13 +179,13 @@ export class ReplayAnalysis {
     window.clearTimeout(this.timer);
   }
 
-  private async load(change?: ReplaySettings | 'scan' | {preload:boolean}) {
+  private async load(change?: ReplaySettings | 'scan') {
     const { signal } = this.controller;
     if (signal.aborted || this.busy) return;
     window.clearTimeout(this.timer);
     this.busy = true;
     this.scan.disabled = this.refresh.disabled = this.save.disabled = true;
-    const saving = typeof change === 'object' && 'minRating' in change;
+    const saving = typeof change === 'object';
     const inputs = [this.enabled, this.rating, this.interval, this.limit];
     const locked = this.enabled.disabled;
     if (saving) inputs.forEach(input => { input.disabled = true; });
@@ -195,13 +195,9 @@ export class ReplayAnalysis {
       this.summary.replaceChildren(overview(s));
       if (s.mapCache) {
         const c = s.mapCache;
-        const toggle = button(c.enabled ? 'Stop preloading' : 'Preload all maps');
-        toggle.addEventListener('click', () => void this.load({preload: !c.enabled}));
-        this.cache.replaceChildren(section(
-          el('div',{className:'ra-heading'},title('Shared map cache'),toggle),
-          hint('Preload the live BAR catalogue for all game servers and replay analysis. Allow about 25 GiB. Stopping keeps downloaded maps.'),
-          facts(['Status',c.phase],['Verified this scan',c.ready+' / '+c.total],
-            ['Verified size',formatBytes(c.bytes)],['Failed',String(c.failed)])));
+        this.cache.replaceChildren(el('p',{className:'field-hint'},
+          'Shared map cache · '+c.phase+' · '+c.ready+' / '+c.total+' verified · ',
+          el('a',{text:'Manage in Infrastructure',attrs:{href:'/admin/infrastructure/map-cache'}})));
       }
       this.queue.replaceChildren(activity(s));
       const key = JSON.stringify([s.library, s.storageBytes]);

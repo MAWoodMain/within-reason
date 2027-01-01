@@ -1,3 +1,4 @@
+import { cacheHandler, type MapCache } from '../orchestrator/mapCache.js';
 import { accessList } from '../monitor/access.js';
 import { registerAgentRoutes } from '../routes/agents.js';
 import { campaignDiagnostics } from './campaignDiagnostics.js';
@@ -78,6 +79,7 @@ const VALID_DIFFICULTIES = new Set<MatchInterviewDifficulty>([
 export interface AdminRoutesDeps {
   presetStore?: import('../catalog/index.js').PresetStore;
   replayAnalysis?: express.Router;
+  mapCache?: MapCache;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence' | 'directorGames' | 'direct'>;
   workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
@@ -1011,6 +1013,10 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       res.json(infrastructureStatus());
     }
   });
+  if (deps.mapCache) {
+    const maps = cacheHandler(deps.mapCache);
+    adminRouter.route('/infrastructure/map-cache').get(maps).post(maps);
+  }
   if (deps.replayAnalysis) adminRouter.use('/replay-analysis', deps.replayAnalysis);
   const checkVersion = createVersionCheck();
   adminRouter.get('/version', async (_req, res) => {

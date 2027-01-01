@@ -106,6 +106,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
 | **🗺️ [Strategy library](docs/STRATEGY_LIBRARY.md)** | Compare public duel openings by map, follow expansion and combat over time, and explore common strategies. |
+| **🗺️ [Shared map cache](docs/UNRAID_DEPLOY.md#optional-shared-map-cache)** | Preload, verify and repair shared server maps from Infrastructure or the CLI. |
 | **📊 [Replay analysis](docs/STRATEGY_LIBRARY.md#autonomous-collection)** | Administrators can schedule public duel analysis, monitor map coverage and prioritise highly rated players during idle periods. |
 | **📊 [Match history](#match-history)** | Filter combined results, compare recent win rates and open local scoreboards or public BAR replays. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |
@@ -655,7 +656,7 @@ npm run verify:telemetry
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Public replay analysis](docs/STRATEGY_LIBRARY.md#machine-workflow)** | Import screened public duels, publish strategies with evidence and export observations for tuning. |
-| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and [replay-derived scenarios](docs/BAR_REPLAY_STUDY.md), including [expansion and attack routes](docs/EXPANSION_ROUTES.md). |
+| **[Testing faction balance](docs/NORMAL_FACTION_BALANCE.md)** | Compare custom and stock armies in mirrored Standard openings, combat trials and [replay-derived scenarios](docs/BAR_REPLAY_STUDY.md), including [expansion and attack routes](docs/EXPANSION_ROUTES.md) and [Death Valley Flea tactics](docs/DEATH_VALLEY_FLEAS.md). |
 | **[Adding a playable faction](docs/CUSTOM_FACTION_AGENT_GUIDE.md)** | Register a commander, build a private roster and test multiple factions together. |
 | **[docs/CUSTOM_UNIT_AGENT_GUIDE.md](docs/CUSTOM_UNIT_AGENT_GUIDE.md)** | **Contributor & coding-agent playbook** for adding drop-in custom units & buildings (`mutators/units/<id>/`), mode scoping, and verification |
 | **[Match diagnostics](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md)** | Restricted reports, archive retention and player metrics |
