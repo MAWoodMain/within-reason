@@ -5,10 +5,17 @@ import { runLuaFixture } from './luaFixture.js';
 
 const pack = resolve(import.meta.dirname, '../../mutators/units/zzz_union_foreman');
 const machines = ['foreman', 'roomba', 'spin', 'toaster', 'fridge', 'fryer', 'dishwasher', 'blender'];
+const buildings = [
+  'lab', 'vp', 'ap', 'sy', 'alab', 'avp', 'aap', 'asy', 'shltx',
+  'mex', 'moho', 'makr', 'mmkr', 'mstor', 'estor', 'drag', 'rad',
+  'solar', 'win', 'advsol', 'geo', 'fus', 'afus',
+  'tide', 'fmkr', 'uwms', 'uwes', 'uwfus', 'uwmme', 'uwmmm',
+  'nanotc', 'nanotcplat',
+];
 
 it('ships distinct mono PCM effects for each appliance and command with room for overlapping shots', () => {
   const clips = [
-    ...machines, 'line', 'power', 'ready', 'move', 'attack', 'build',
+    ...machines, ...buildings, 'line', 'power', 'ready', 'move', 'attack', 'build',
     ...machines.map(name => name + '_fire'),
   ];
   const distinct = new Set<string>();
@@ -65,6 +72,9 @@ it('plays only local Union controls and rings once per capped production run', (
     for id, name in ipairs({${machines.map(m => JSON.stringify(m)).join(', ')}}) do
         UnitDefs[id] = {name = "zzz_union_" .. name, customParams = {}}
     end
+    for id, name in ipairs({${buildings.map(m => JSON.stringify(m)).join(', ')}}) do
+        UnitDefs[id + 100] = {name = "zzz_union_" .. name, customParams = {}}
+    end
     dofile("mutators/units/zzz_union_foreman/luaui/widgets/zzz_union_chimes.lua")
     widget:Initialize()
     local function heard(name)
@@ -79,7 +89,11 @@ it('plays only local Union controls and rings once per capped production run', (
     widget:SelectionChanged({11})
     assert(not played)
     widget:SelectionChanged({12})
-    heard("line")
+    heard("vp")
+    for id = 101, 100 + ${buildings.length} do
+        widget:SelectionChanged({id})
+        heard(UnitDefs[id].name:sub(11))
+    end
     widget:SelectionChanged({13})
     heard("power")
     assert(widget:CommandNotify(CMD.MOVE) == false)

@@ -10,6 +10,8 @@ for _, key in ipairs({"lab", "vp", "ap", "sy", "alab", "avp", "aap", "asy", "shl
     factory.workertime = math.floor(factory.workertime * 0.94 + 0.5)
 end
 
+VFS.Include("gamedata/zzz_union_factories.lua")(roster)
+
 -- Combined storage for Tier Start. Charge for both stores and leave the
 -- cheaper energy-only version available for the Quick Start opening.
 local function combine(storage, battery)
@@ -41,6 +43,25 @@ local dimensions = {
     fridge = "45 35 50", fryer = "40 22 40", dishwasher = "40 38 78",
     blender = "75 100 75",
 }
+-- The fan and collectors retain the original animated COB pieces.
+-- Energy conversion requires a binary MMStatus callback.
+local buildings = {
+    rad = "doorbell.lua", geo = "heatpump.lua",
+    win = true, solar = true, advsol = true, fus = true, afus = true,
+    mex = "mill.lua", moho = "mill.lua",
+    mstor = "store.lua", estor = "store.lua", drag = "store.lua",
+    makr = "converter.cob", mmkr = "converter.cob",
+    fmkr = "converter.cob", uwmmm = "converter.cob",
+    tide = "water.lua", uwms = "water.lua", uwes = "water.lua",
+    uwfus = "water.lua", uwmme = "water.lua",
+    nanotc = "water.lua", nanotcplat = "water.lua",
+}
+local scales = {
+    mmkr = "60 55 60", tide = "37 26 39", fmkr = "40 26 40",
+    uwms = "60 38 60", uwes = "60 23 60", uwfus = "84 40 56",
+    uwmme = "58 42 58", uwmmm = "72 38 58",
+    nanotc = "31 32 31", nanotcplat = "31 50 31",
+}
 local units = {}
 for name, def in pairs(roster) do
     local id = "zzz_union_" .. name
@@ -49,16 +70,23 @@ for name, def in pairs(roster) do
     if def.sounds then
         def.sounds.select, def.sounds.ok = nil, nil
     end
-    if dimensions[name] then
+    if dimensions[name] or buildings[name] then
         def.objectname = id .. ".s3o"
         def.buildpic = id .. ".png"
-        def.collisionvolumetype = name == "roomba" and "CylY" or "Box"
-        def.collisionvolumescales = dimensions[name]
         def.collisionvolumeoffsets = "0 0 0"
         def.usepiececollisionvolumes = nil
         def.customparams.model_author = "Within Reason"
         def.customparams.normaltex = nil
-        arm(def, name)
+        if buildings[name] then
+            def.customparams.usebuildinggrounddecal = false
+            if buildings[name] ~= true then def.script = "zzz_union_" .. buildings[name] end
+            if scales[name] then def.collisionvolumescales = scales[name] end
+            def.collisionvolumetype = def.collisionvolumetype or "CylY"
+        else
+            def.collisionvolumetype = name == "roomba" and "CylY" or "Box"
+            def.collisionvolumescales = dimensions[name]
+            arm(def, name)
+        end
     end
     units[id] = def
 end

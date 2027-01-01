@@ -12,6 +12,11 @@ local voice, factory = {}, {}
 local appliances = {
     foreman = true, roomba = true, spin = true, toaster = true,
     fridge = true, fryer = true, dishwasher = true, blender = true,
+    lab = true, vp = true, ap = true, sy = true, alab = true, avp = true, aap = true, asy = true, shltx = true,
+    mex = true, moho = true, makr = true, mmkr = true, mstor = true, estor = true, drag = true, rad = true,
+    solar = true, win = true, advsol = true, geo = true, fus = true, afus = true,
+    tide = true, fmkr = true, uwms = true, uwes = true, uwfus = true, uwmme = true, uwmmm = true,
+    nanotc = true, nanotcplat = true,
 }
 
 function widget:Initialize()

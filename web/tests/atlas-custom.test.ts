@@ -82,10 +82,12 @@ describe('Custom field guide snapshot', () => {
       for (const child of byId.get(id)!.builds ?? []) reached.add(child);
     }
     expect([...reached].sort()).toEqual(custom.map(u => u.id).filter(id => id.startsWith('zzz_union_')).sort());
-    for (const name of ['foreman', 'roomba', 'toaster', 'spin', 'fridge', 'fryer', 'dishwasher', 'blender']) {
-      const unit = byId.get('zzz_union_' + name)!;
+    const appliances = [...reached].map(id => byId.get(id)!).filter(unit =>
+      unit.model?.url.includes('/atlas-media/zzz_union_foreman/objects3d/'));
+    expect(appliances).toHaveLength(40);
+    for (const unit of appliances) {
       expect(unit.image).toContain('/atlas-media/zzz_union_foreman/unitpics/');
-      expect(unit.model?.url).toContain('/atlas-media/zzz_union_foreman/objects3d/');
+      expect(unit.model?.url).toContain('/' + unit.id + '.s3o');
       expect(unit.sounds?.some(s => s.name === 'Select' && s.url.endsWith('/' + unit.id + '.wav'))).toBe(true);
     }
   });

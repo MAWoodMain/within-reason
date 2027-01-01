@@ -171,6 +171,184 @@ def selections():
     c.write()
 
 
+def bubbles(c, at, count, pitch):
+    for _ in range(count):
+        hz = pitch*c.rng.uniform(.65, 1.6)
+        c.tone(at+c.rng.uniform(0, .22), hz, .16, .028, -.55*hz, glide=.017)
+
+
+def factories():
+    # A conveyor indexes into place, then each line runs its own operation.
+    for name, speed, teeth in [
+        ("lab", 22, 5), ("vp", 14, 3), ("ap", 21, 3), ("sy", 12, 3),
+        ("alab", 34, 6), ("avp", 16, 5), ("aap", 29, 7), ("asy", 11, 4),
+        ("shltx", 9, 3),
+    ]:
+        c = Clip(name, .76)
+        for i in range(teeth):
+            c.click(i/speed, speed*11+i*16, .49)
+        stop = teeth/speed
+        c.click(stop, 106, .82)
+        if name == "lab":
+            c.beep(stop+.02, 1170, .22, .04)
+            c.beep(stop+.09, 1170, .22, .04)
+        elif name == "vp":
+            c.motor(.035, 4500, .64, .32)
+            c.rush(stop, 120, 1770, .28, .086)
+        elif name == "ap":
+            c.rush(.046, 520, 4100, .26, .22, .086, 24)
+            c.tone(.055, 934, .24, .16, -762, .035, .14)
+        elif name == "sy":
+            c.rush(.08, 120, 1740, .19, .21)
+            bubbles(c, stop, 14, 795)
+        elif name == "alab":
+            c.motor(.03, 18100, .78, .24)
+            for i in range(6):
+                c.click(stop+i*.018, 435, .46)
+        elif name == "avp":
+            c.rush(.075, 1480, 6200, .19, .18)
+            for at in (.16, .21, .23):
+                c.tone(at, c.rng.uniform(1450, 2200), .21, .079)
+        elif name == "aap":
+            c.motor(.024, 9050, .78, .25)
+            c.rush(stop, 720, 3600, .23, .15, .03, 51)
+        elif name == "asy":
+            c.rush(.021, 170, 1250, .28, .25, .03, 10)
+            c.rush(stop, 750, 5600, .29, .097)
+        else:  # Test Kitchen oven door and timer
+            c.tone(stop, 84, .61, .18, 211, glide=.016)
+            for hz in (672, 679, 1580):
+                c.tone(stop+.06, hz, .21, .174)
+        c.write()
+
+
+def stores():
+    # Electromagnet pulls in scrap. The crusher follows with a hydraulic stamp.
+    for name, count in [("mex", 4), ("moho", 9)]:
+        c = Clip(name, .68)
+        c.tone(0, 288, .5, .195, -205, .025, .064, .047)
+        for i in range(count):
+            c.click(.16+i*.018, c.rng.uniform(170, 780), .48)
+        if name == "moho":
+            c.rush(.07, 570, 4250, .18, .18)
+            c.tone(.323, 71, .91, .083, 323, glide=.018)
+            c.rush(.32, 92, 1270, .32, .061)
+        c.write()
+
+    for name, count, pitch in [("makr", 1, 1560), ("fmkr", 3, 1280), ("mmkr", 5, 970)]:
+        c = Clip(name, .73)
+        c.click(0, 240)
+        if name == "mmkr":
+            c.motor(.03, 6200, .73, .26)
+        for i in range(count):
+            at = .088+i*.069
+            c.click(at, 478, .39)
+            for partial in (1, 1.018, 2.36):
+                c.tone(at, pitch*partial, .2/partial, .108/partial)
+        if name == "fmkr":
+            bubbles(c, .22, 6, 575)
+        c.write()
+
+    for name, hz in [("mstor", 151), ("uwms", 101)]:
+        c = Clip(name, .63)
+        c.click(0, 350)
+        c.rush(.032, 270, 1860, .17, .069, pulse=38)
+        c.click(.173, hz, .78)
+        for partial in (1, 2.34, 4.67):
+            c.tone(.176, hz*partial, .43/partial, .147)
+        if name == "uwms":
+            bubbles(c, .2, 7, 388)
+        c.write()
+
+    for name, hz in [("estor", 972), ("uwes", 535)]:
+        c = Clip(name, .58)
+        c.click(0, 286)
+        c.tone(.019, hz, .31, .14, -.81*hz, .011, .113)
+        c.beep(.244, hz, .2, .056)
+        if name == "uwes":
+            bubbles(c, .023, 9, 470)
+        c.write()
+
+    # Doorbell solenoid strikes two differently sized chime bars.
+    c = Clip("rad", .91)
+    for at, hz in [(0, 823), (.275, 652)]:
+        c.click(at, 304, .32)
+        for ratio, amp in [(1, .39), (1.006, .15), (2.74, .09)]:
+            c.tone(at+.009, hz*ratio, amp, .19/ratio)
+    c.write(.083)
+
+    # Doorstop spring bouncing against the skirting board
+    c = Clip("drag", .58)
+    c.click(0, 166)
+    for hz in (177, 431):
+        c.tone(.01, hz, .33, .145, 81, flutter=.85)
+    c.write()
+
+
+def generators():
+    c = Clip("solar", .52)
+    for i in range(4):
+        c.click(i*.043, 385-i*41, .43)
+    c.tone(.167, 720, .27, .09, -530, glide=.033)
+    c.write()
+
+    c = Clip("advsol", .61)
+    for t in (0, .074, .099):
+        c.click(t, 404)
+        c.rush(t, 1450, 5600, .11, .023)
+    for hz in (100, 200, 398):
+        c.tone(.129, hz, .18, .28, rise=.022, flutter=.02)
+    c.beep(.26, 1046, .16, .08)
+    c.write()
+
+    c = Clip("win", .71)
+    c.click(0, 442)
+    c.motor(.02, 3700, .56, .311)
+    c.rush(.026, 115, 1390, .28, .31, .05, 9)
+    c.write()
+
+    c = Clip("tide", .7)
+    for i in range(4):
+        c.click(i*.107, 144, .45)
+        c.rush(i*.107, 210, 2330, .18, .072, .017)
+    bubbles(c, .15, 12, 835)
+    c.write()
+
+    for name, hz, pulse in [("geo", 127, 19), ("fus", 1370, 36), ("afus", 87, 8), ("uwfus", 225, 14)]:
+        c = Clip(name, .78)
+        c.click(0, 191)
+        c.rush(.027, 280, 4520, .2, .27, .058, pulse)
+        c.tone(.06, hz, .42, .29, -.46*hz, .066, .164, .039)
+        if name == "geo":
+            c.motor(.09, 4620, .82, .32)
+        elif name == "fus":
+            c.tone(.072, 1397, .16, .25, -644, .067, .16)
+            c.click(.396, 277)
+        elif name == "afus":
+            c.tone(.021, 162, .46, .31, 290, glide=.047)
+            c.rush(.215, 93, 1340, .31, .19)
+        else:
+            bubbles(c, .14, 18, 640)
+        c.write()
+
+    for name, rpm in [("uwmme", 3250), ("uwmmm", 7430)]:
+        c = Clip(name, .69)
+        c.motor(0, rpm, .73, .28)
+        c.rush(.02, 164, 1160, .24, .23, .014, rpm/600)
+        bubbles(c, .106, 12, rpm/10)
+        c.click(.34, 162, .53)
+        c.write()
+
+    for name, hits in [("nanotc", 5), ("nanotcplat", 3)]:
+        c = Clip(name, .61)
+        for i in range(hits):
+            c.click(i*.036, 266+i*55, .49)
+        c.motor(hits*.036, 13600, .73, .116)
+        if name == "nanotcplat":
+            bubbles(c, .142, 7, 615)
+        c.write()
+
+
 def weapons():
     c = Clip("foreman_fire", .267)
     c.rush(0, 1250, 6200, .17, .052)
@@ -226,4 +404,7 @@ def weapons():
 if __name__ == "__main__":
     panel()
     selections()
+    factories()
+    stores()
+    generators()
     weapons()
