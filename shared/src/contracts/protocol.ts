@@ -107,9 +107,14 @@ export type ClientWsMessage =
   | { type: 'leave_room' }
   | { type: 'close_room' };
 
+/** IDs are scoped to one connection. Acknowledgement means accepted, not persisted. */
+export type LobbyAction = { type: 'lobby_action'; id: number; command: ClientWsMessage };
+
 export type ServerWsMessage =
+  | { type: 'action_applied'; id: number }
+  | { type: 'room_patch'; revision: number; changes: Partial<RoomState>; removed: (keyof RoomState)[] }
   | { type: 'afk_warning'; remainingMs: number | null }
-  | { type: 'room_state'; state: RoomState }
+  | { type: 'room_state'; state: RoomState; revision?: number }
   | { type: 'chat_message'; message: LobbyChatMessage }
   | {
       type: 'match_status';
@@ -128,4 +133,4 @@ export type ServerWsMessage =
       blockedMap?: string;
     }
   | { type: 'preset_applied'; requestId: string }
-  | { type: 'error'; code: string; message: string; requestId?: string };
+  | { type: 'error'; code: string; message: string; requestId?: string; actionId?: number };

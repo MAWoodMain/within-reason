@@ -12,7 +12,7 @@ import './accounts.css';
 import { renderSignIn, accountControls } from './components/Accounts.js';
 import './admin-interview.css';
 
-import { campaignForMode, missingLauncherFeatures, type RoomMode, type RoomState } from '@within-reason/shared';
+import { campaignForMode, missingLauncherFeatures, type ClientWsMessage, type RoomMode, type RoomState } from '@within-reason/shared';
 import {
   ApiError,
   type AuthStatusResponse,
@@ -127,6 +127,7 @@ export class LobbyApp {
   private hostAuthenticated = false;
   private workspaceMode: RoomMode | null = null;
   private socket: RoomSocketClient | null = null;
+  private pendingActions: readonly ClientWsMessage[] = [];
   private wsState: WsConnectionState = 'closed';
   private toastMessage = '';
   private toastTone: 'error' | 'warning' = 'error';
@@ -420,6 +421,7 @@ export class LobbyApp {
     this.headerStatusEl = el('span', {
       className: 'header-ws-pill tone-idle',
       text: 'Lobby Ready',
+      attrs: { role: 'status', 'aria-live': 'polite' },
     });
 
     const platform = detectLauncherPlatform();
@@ -721,6 +723,18 @@ export class LobbyApp {
     this.renderLobbyState();
 
     this.socket = new RoomSocketClient(hydratedSession.roomId, hydratedSession.token, {
+      onPending: actions => {
+        const previous = this.pendingActions;
+        this.pendingActions = actions;
+        this.updateWsPill(this.wsState);
+        const changed = [...previous, ...actions].filter(a => !previous.includes(a) || !actions.includes(a));
+        if (!this.roomState || !this.session) return;
+        const { memberId, token } = this.session;
+        if (changed.some(a => a.type === 'set_ready')) this.renderRoster();
+        if (changed.some(a => ['set_ready', 'start_match', 'stop_match', 'force_start'].includes(a.type))) {
+          this.launchPanel?.render(this.roomState, memberId, token ?? '', this.liveIsHost);
+        }
+      },
       onAfkWarning: (remainingMs) => this.showAfkWarning(remainingMs),
       onState: (nextState) => {
         const modeChanged = this.workspaceMode !== nextState.mode ||
@@ -782,7 +796,7 @@ export class LobbyApp {
         }
       },
       onError: (code, message) => {
-        if (['INVALID_MUTATOR', 'MATCH_ACTIVE', 'FORBIDDEN', 'WS_DISCONNECTED', 'RATE_LIMITED'].includes(code)) {
+        if (['INVALID_MUTATOR', 'MATCH_ACTIVE', 'FORBIDDEN', 'WS_DISCONNECTED', 'RATE_LIMITED', 'ACTION_TIMEOUT', 'STORAGE_BUSY', 'INTERNAL_ERROR'].includes(code)) {
           this.modOptionsPanel?.rollbackPendingUnits();
         }
         if (code === 'SESSION_EXPIRED') {
@@ -968,6 +982,7 @@ export class LobbyApp {
     }
 
     this.launchPanel = new LaunchPanel(launchSlot, {
+      pending: () => this.pendingActions,
       showLightweightLauncher: this.showLightweightLauncher,
       onSetReady: (ready) => {
         this.socket?.send({ type: 'set_ready', ready });
@@ -1021,6 +1036,15 @@ export class LobbyApp {
     this.mainEl.append(workspace);
   }
 
+  private renderRoster(): void {
+    if (!this.session || !this.roomState) return;
+    const { memberId } = this.session;
+    const ready = this.pendingActions.find(a => a.type === 'set_ready');
+    const view = ready ? { ...this.roomState, members: this.roomState.members.map(member =>
+      member.memberId === memberId ? { ...member, ready: ready.ready } : member) } : this.roomState;
+    this.rosterBoard?.render(view, memberId, this.liveIsHost, this.liveIsEditor);
+  }
+
   private renderLobbyState(): void {
     if (!this.session || !this.roomState) return;
     const { memberId } = this.session;
@@ -1049,13 +1073,13 @@ export class LobbyApp {
         this.account.campaignProgress = { ...this.account.campaignProgress, [campaign.id]: completed };
       }
       this.mapAndBoxesPanel?.render(this.roomState, token, canEdit);
-      this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
+      this.renderRoster();
       this.modOptionsPanel?.render(this.roomState, canEdit, isHost);
       this.catalogs?.update(this.roomState);
     } else {
       this.timelinePicker?.render(this.roomState, canEdit, token);
       this.replayPreview?.render(this.roomState, token, canEdit);
-      this.rosterBoard?.render(this.roomState, memberId, isHost, isEditor);
+      this.renderRoster();
     }
 
     this.launchPanel?.render(this.roomState, memberId, token, isHost);
@@ -1451,6 +1475,18 @@ export class LobbyApp {
 
     switch (this.wsState) {
       case 'connected':
+        if (this.pendingActions.length) {
+          const labels: Partial<Record<ClientWsMessage['type'], string>> = {
+            start_match: 'Starting match…', stop_match: 'Stopping match…', force_start: 'Force starting…',
+            balance_teams: 'Balancing teams…', move_to_team: 'Moving player…', add_ai_slot: 'Adding bot…',
+            claim_slot: 'Taking slot…', claim_spectator: 'Joining spectators…', set_ready: 'Updating ready status…',
+          };
+          this.headerStatusEl.className = 'header-ws-pill tone-warn';
+          this.headerStatusEl.textContent = this.pendingActions.length === 1
+            ? labels[this.pendingActions[0].type] ?? 'Saving change…'
+            : 'Saving ' + this.pendingActions.length + ' changes…';
+          break;
+        }
         this.headerStatusEl.className = 'header-ws-pill tone-live';
         this.headerStatusEl.textContent = 'Live Sync';
         break;

@@ -787,3 +787,24 @@ describe('browser and desktop launches', () => {
     expect(collectText(root).includes('CLI fallback')).toBe(hasCli);
   });
 });
+
+it('previews ready without mutating server state and restores controls when rejected', () => {
+  const { root } = createFakeDom();
+  const state = makeCustomRoomState();
+  const actions: import('@within-reason/shared').ClientWsMessage[] = [{ type: 'set_ready', ready: false }];
+  const panel = new LaunchPanel(root, {
+    pending: () => actions,
+    onSetReady: vi.fn(), onStartMatch: vi.fn(), onForceStart: vi.fn(), onStopMatch: vi.fn(),
+  });
+  panel.render(state, 'm-host', 'token', true);
+  expect(getButtonByText(root, 'Not ready · Saving…')?.attrs)
+    .toMatchObject({ 'aria-pressed': 'false', 'aria-busy': 'true', disabled: '' });
+  expect(state.members[0].ready).toBe(true);
+  actions.length = 0;
+  panel.render(state, 'm-host', 'token', true);
+  expect(getButtonByText(root, 'Ready ✓')?.attrs).not.toHaveProperty('disabled');
+  actions.push({ type: 'start_match' });
+  panel.render(state, 'm-host', 'token', true);
+  expect(getButtonByText(root, 'Starting…')?.attrs).toMatchObject({ disabled: '' });
+  panel.destroy();
+});

@@ -15,7 +15,7 @@ import { AuthRateLimiter } from '../security/authRateLimiter.js';
 import { BrowserSessionStore } from '../security/browserSessionStore.js';
 
 import type { MatchController } from '../index.js';
-import { sendWs, type ConnectedClient } from '../websocket/send.js';
+import { enablePatches, sendWs, type ConnectedClient } from '../websocket/send.js';
 import { startRoomMatch as startMatchAttempt } from '../orchestrator/startMatch.js';
 import { handleRoomCommand } from './roomCommands.js';
 export function connectWebSockets({
@@ -157,6 +157,9 @@ export function connectWebSockets({
   wss.on(
     'connection',
     (ws: WebSocket, _req: http.IncomingMessage, roomId: string, auth: { memberId: string }) => {
+      const incremental = new URL(_req.url ?? '/', 'http://localhost').searchParams.get('sync') === '1';
+      if (incremental) enablePatches(ws);
+      let lastAction = 0;
       const client: ConnectedClient = {
         ws,
         roomId,
@@ -173,6 +176,7 @@ export function connectWebSockets({
       ws.on('message', async (raw) => {
         if (maintenance.locked()) return ws.close(1012, 'Server updating');
         let requestId: string | undefined;
+        let actionId: number | undefined;
         try {
           if (accounts) {
             const user = accounts.owner(roomId, auth.memberId, _req);
@@ -203,6 +207,15 @@ export function connectWebSockets({
             );
           }
 
+          if (incremental && (parsed as { type: string }).type === 'lobby_action') {
+            const { id, command } = parsed as import('@within-reason/shared').LobbyAction;
+            if (!Number.isSafeInteger(id) || id <= lastAction) return;
+            lastAction = actionId = id;
+            if (!command || typeof command.type !== 'string' || command.type === 'apply_preset') {
+              throw new RoomError('INVALID_MESSAGE', 'Invalid lobby action');
+            }
+            parsed = command;
+          }
           const msg = parsed as ClientWsMessage;
 
           if (msg.type === 'apply_preset') {
@@ -255,21 +268,25 @@ export function connectWebSockets({
           );
           // Only accepted member actions count, never polling or socket pings.
           roomManager.recordLobbyActivity(roomId);
+          if (actionId) sendWs(ws, { type: 'action_applied', id: actionId });
         } catch (err) {
+          const correlation = actionId ? { actionId } : requestId ? { requestId } : {};
           if (err instanceof RoomError || err instanceof InvalidReplayError) {
             sendWs(ws, {
               type: 'error',
-              ...(requestId ? { requestId } : {}),
+              ...correlation,
               code: err.code,
               message: err.message,
             });
             return;
           }
-          const message = err instanceof Error ? err.message : 'Unexpected server error';
+          const busy = (err as { errcode?: number } | null)?.errcode === 5;
+          const message = busy ? 'Lobby busy. Check the room before trying again.' :
+            'Could not confirm the change. Check the lobby before trying again.';
           sendWs(ws, {
             type: 'error',
-            ...(requestId ? { requestId } : {}),
-            code: 'INTERNAL_ERROR',
+            ...correlation,
+            code: busy ? 'STORAGE_BUSY' : 'INTERNAL_ERROR',
             message,
           });
         }

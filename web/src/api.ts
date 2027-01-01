@@ -660,6 +660,7 @@ export async function createCustomRoom(
 export type WsConnectionState = 'connecting' | 'connected' | 'reconnecting' | 'closed';
 
 export interface RoomSocketHandlers {
+  onPending?: (actions: readonly ClientWsMessage[]) => void;
   onAfkWarning?: (remainingMs: number | null) => void;
   onState: (state: RoomState) => void;
   onChatMessage?: (message: LobbyChatMessage) => void;
@@ -683,6 +684,8 @@ export class RoomSocketClient {
   private closedByUser = false;
   private reconnectAttempt = 0;
   private reconnectTimer: number | null = null;
+  private sequence = 0;
+  private readonly pending = new Map<number, { command: ClientWsMessage; fingerprint: string; timer: number }>();
   private presetSequence = 0;
   private pendingPreset?: { requestId: string; finish: (error?: string) => void };
 
@@ -710,8 +713,56 @@ export class RoomSocketClient {
       );
       return false;
     }
-    this.ws.send(JSON.stringify(msg));
+    const ws = this.ws;
+    if (!this.handlers.onPending || ['apply_preset', 'lobby_activity', 'send_chat', 'leave_room', 'close_room'].includes(msg.type)) {
+      ws.send(JSON.stringify(msg));
+      return true;
+    }
+
+    const fingerprint = JSON.stringify(msg);
+    // Settings may change again before confirmation. A → B → A is intentional.
+    const sameKind = [...this.pending.values()].filter(p => p.command.type === msg.type);
+    const editable = ['update_custom_config', 'set_timestamp', 'set_mod_options', 'update_slot_settings'].includes(msg.type);
+    if (editable ? sameKind.at(-1)?.fingerprint === fingerprint : sameKind.some(p => p.fingerprint === fingerprint)) return false;
+
+    const id = ++this.sequence;
+    const frame: import('@within-reason/shared').LobbyAction = { type: 'lobby_action', id, command: msg };
+    const timer = window.setTimeout(() => {
+      if (this.ws !== ws || !this.pending.has(id)) return;
+      // Reconnect to get authoritative state. Never replay an uncertain mutation.
+      this.clearPending();
+      ws.close(4000, 'Refreshing lobby');
+      this.handlers.onError('ACTION_TIMEOUT', 'No confirmation received. Reconnecting to check the lobby. Your action may have applied.');
+    }, 45000);
+    this.pending.set(id, { command: msg, fingerprint, timer });
+    try { ws.send(JSON.stringify(frame)); }
+    catch {
+      this.finishAction(id);
+      this.handlers.onError('WS_DISCONNECTED', 'Could not send the change. Check your connection and try again.');
+      return false;
+    }
+    this.notifyPending();
     return true;
+  }
+
+  private notifyPending() {
+    this.handlers.onPending?.([...this.pending.values()].map(p => p.command));
+  }
+
+  private finishAction(id: number) {
+    const action = this.pending.get(id);
+    if (!action) return false;
+    window.clearTimeout(action.timer);
+    this.pending.delete(id);
+    this.notifyPending();
+    return true;
+  }
+
+  private clearPending() {
+    if (!this.pending.size) return;
+    for (const action of this.pending.values()) window.clearTimeout(action.timer);
+    this.pending.clear();
+    this.notifyPending();
   }
 
   applyPreset(request: Omit<ApplyPresetMessage, 'type' | 'requestId'>): Promise<void> {
@@ -755,6 +806,7 @@ export class RoomSocketClient {
 
   close(): void {
     this.closedByUser = true;
+    this.clearPending();
     this.pendingPreset?.finish('Lobby closed before confirming the preset.');
     if (this.reconnectTimer !== null) {
       window.clearTimeout(this.reconnectTimer);
@@ -774,12 +826,14 @@ export class RoomSocketClient {
       : '';
     const wsUrl =
       `${protocol}//${window.location.host}/ws` +
-      `?room=${encodeURIComponent(this.roomId)}${tokenQs}`;
+      `?room=${encodeURIComponent(this.roomId)}${tokenQs}${this.handlers.onPending ? '&sync=1' : ''}`;
 
     this.handlers.onConnectionChange(
       this.reconnectAttempt > 0 ? 'reconnecting' : 'connecting',
     );
 
+    let baseline: RoomState | undefined;
+    let revision = 0;
     const ws = new WebSocket(wsUrl);
     this.ws = ws;
 
@@ -799,7 +853,20 @@ export class RoomSocketClient {
       }
 
       if (msg.type === 'room_state') {
-        this.handlers.onState(msg.state);
+        baseline = msg.state;
+        revision = msg.revision ?? 0;
+        this.handlers.onState(baseline);
+      } else if (msg.type === 'room_patch') {
+        if (!baseline || msg.revision !== revision + 1) {
+          ws.close(4000, 'Refreshing lobby');
+          return;
+        }
+        revision = msg.revision;
+        baseline = { ...baseline, ...msg.changes };
+        for (const key of msg.removed) delete baseline[key];
+        this.handlers.onState(baseline);
+      } else if (msg.type === 'action_applied') {
+        this.finishAction(msg.id);
       } else if (msg.type === 'afk_warning') {
         this.handlers.onAfkWarning?.(msg.remainingMs);
       } else if (msg.type === 'chat_message') {
@@ -822,6 +889,7 @@ export class RoomSocketClient {
       } else if (msg.type === 'preset_applied') {
         if (this.pendingPreset && this.pendingPreset.requestId === msg.requestId) this.pendingPreset.finish();
       } else if (msg.type === 'error') {
+        if (msg.actionId && !this.finishAction(msg.actionId)) return;
         if (msg.requestId) {
           // A timed-out request can finish while a different edit is pending.
           if (this.pendingPreset?.requestId === msg.requestId) this.pendingPreset.finish(msg.message);
@@ -834,6 +902,8 @@ export class RoomSocketClient {
     ws.addEventListener('close', (event) => {
       if (this.ws !== ws) return;
       this.ws = null;
+      const unconfirmed = this.pending.size > 0;
+      this.clearPending();
       this.pendingPreset?.finish('Connection lost before confirming the preset. Check the lobby settings after reconnecting.');
       if (this.closedByUser) {
         this.handlers.onConnectionChange('closed');
@@ -857,6 +927,7 @@ export class RoomSocketClient {
         this.handlers.onError('ROOM_CLOSED', event.reason);
         return;
       }
+      if (unconfirmed) this.handlers.onError('WS_DISCONNECTED', 'Connection lost. Check the lobby after reconnecting before trying again.');
       this.scheduleReconnect();
     });
   }

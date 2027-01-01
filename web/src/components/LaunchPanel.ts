@@ -28,6 +28,7 @@ import {
 } from '../rosterLogic.js';
 
 export interface LaunchPanelProps {
+  pending?: () => readonly import('@within-reason/shared').ClientWsMessage[];
   showLightweightLauncher?: boolean;
   onSetReady: (ready: boolean) => void;
   onStartMatch: () => void;
@@ -775,14 +776,22 @@ export class LaunchPanel {
       className: `launch-actions${this.collapsed ? ' is-collapsed' : ''}`,
     });
 
+    const pending = this.props.pending?.() ?? [];
+    const ready = pending.find(a => a.type === 'set_ready');
+    const starting = pending.some(a => a.type === 'start_match');
+    const stopping = pending.some(a => a.type === 'stop_match');
+    const forcing = pending.some(a => a.type === 'force_start');
+    const busy = { disabled: '', 'aria-busy': 'true' };
     const myIsSpectator = isSpectatorSlot(myClaimedSlot);
     if (me && !myIsSpectator) {
+      const pressed = ready?.ready ?? me.ready;
       const readyBtn = el('button', {
-        className: `btn ${me.ready ? 'btn-success' : 'btn-secondary'}`,
-        text: me.ready ? 'Ready ✓' : 'Mark Ready',
+        className: `btn ${pressed ? 'btn-success' : 'btn-secondary'}`,
+        text: ready ? (pressed ? 'Ready ✓ · Saving…' : 'Not ready · Saving…') : me.ready ? 'Ready ✓' : 'Mark Ready',
         attrs: {
           type: 'button',
-          'aria-pressed': String(me.ready),
+          'aria-pressed': String(pressed),
+          ...(ready ? busy : {}),
         },
       });
       readyBtn.addEventListener('click', () => {
@@ -795,10 +804,10 @@ export class LaunchPanel {
       if (!activeMatch) {
         const startBtn = el('button', {
           className: 'btn btn-primary',
-          text: 'Start Match',
+          text: starting ? 'Starting…' : 'Start Match',
           attrs: {
             type: 'button',
-            ...(canStart
+            ...(starting ? busy : canStart
               ? {}
               : { disabled: '', title: startDisabledReason }),
           },
@@ -815,10 +824,10 @@ export class LaunchPanel {
             connectedCount > 0 && !this.confirmingForceStart;
           const forceStartBtn = el('button', {
             className: 'btn btn-secondary',
-            text: 'Force Start',
+            text: forcing ? 'Starting…' : 'Force Start',
             attrs: {
               type: 'button',
-              ...(canForceStart
+              ...(forcing || stopping ? busy : canForceStart
                 ? {
                     title:
                       'Start now without waiting for missing players (their units will be /take-able)',
@@ -850,10 +859,10 @@ export class LaunchPanel {
 
         const stopBtn = el('button', {
           className: 'btn btn-danger',
-          text: 'Stop Match',
+          text: stopping ? 'Stopping…' : 'Stop Match',
           attrs: {
             type: 'button',
-            ...(this.confirmingStopMatch ? { disabled: '' } : {}),
+            ...(stopping ? busy : this.confirmingStopMatch ? { disabled: '' } : {}),
           },
         });
         stopBtn.addEventListener('click', () => {
