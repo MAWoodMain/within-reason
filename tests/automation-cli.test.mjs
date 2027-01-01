@@ -17,6 +17,7 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     res.setHeader('Content-Type','application/json');
     if (req.url==='/api/v1/monitor/feedback/7') return res.end(JSON.stringify({writable:true,
       issue:{id:7,revision:3},draft:{title:'Possible CPU regression',body:'Review\n<!-- within-reason-feedback-7 -->'}}));
+    if (req.url==='/api/v1/monitor/backups') return res.end(JSON.stringify(body?{queued:true}:{revision:3,points:[{id:1720000000000}]}));
     if (req.url==='/api/v1/agents/map-cache') return res.end(JSON.stringify({maps:[{file:'map.sd7'}]}));
     if (req.url==='/api/v1/agents/me') return res.end(JSON.stringify({agent:{scopes:scale?['workers.scale']:[]}}));
     res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request']}));
@@ -34,6 +35,13 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     child.stdin.end(input);
     return p;
   };
+  for(const action of ['restore','verify','test']){
+    await run(['backups',action,'1720000000000','--json']);
+    assert.deepEqual(requests.pop(),['/api/v1/monitor/backups',{action,id:1720000000000,revision:3}]);
+    assert.deepEqual(requests.pop(),['/api/v1/monitor/backups',null]);
+  }
+  await run(['backups','policy','--revision','3','--quarters','96','--hours','168','--days','30','--weeks','12','--months','12','--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/monitor/backups',{action:'policy',revision:3,policy:{quarters:96,hours:168,days:30,weeks:12,months:12}}]);
   await run(['map-cache','list','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/agents/map-cache',null]);
   for(const action of ['verify','download']){

@@ -4,6 +4,7 @@ import { atomic } from './vault.js';
 
 export function alert(status:BackupStatus,now=Date.now()) {
   if (now-status.heartbeat>180000) return 'Backup worker offline';
+  if (status.damaged?.length) return 'Damaged backup manifest · cleanup paused';
   if (status.failure) return status.failure;
   if (!status.points.length || now-status.points[0].id>1200000) return 'Scheduled backup overdue';
   if (!status.testAt || now-status.testAt>26*3600000) return 'Restore drill overdue';
@@ -26,6 +27,7 @@ export class BackupControl {
   submit(body:BackupCommand & {revision:number},actor:string) {
     const s=this.read();
     if (!validBackupCommand(body,s)) return 400;
+    if (body.action==='restore' && s.staged) return 409;
     if (s.pending || s.running || s.revision!==body.revision || Date.now()-s.heartbeat>180000) return 409;
     atomic(this.request,{command:body,actor,revision:s.revision,expires:Date.now()+120000});
     return 202;

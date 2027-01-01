@@ -294,3 +294,7 @@ loopback 64 times, pausing 550 ms between pairs. Discard the first pair. Use
 a new scratch database on the target volume for 12 single-row autocommits per
 journal and sync mode. Record concurrent game load and distinguish synthetic
 writes from player response times.
+
+## Scheduled database backups
+
+See [Database backups and recovery](BACKUPS.md) for the separate array vault, deployment overlay and offline restore procedure.

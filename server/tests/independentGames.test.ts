@@ -102,7 +102,17 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
       method: 'POST', headers: { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' },
       body: JSON.stringify({ rolling: true, idleSeconds: 300 }),
     });
-    expect((await guard()).status).toBe(200);
+    // The async writer can be committing a checkpoint when the first probe
+    // arrives. As in the rollout controller, only a busy gate is retryable.
+    const acquireHandoff = async () => {
+      for (let n=0;n<20;n++) {
+        const {status}=await guard();
+        if (status!==409) { expect(status).toBe(200); return; }
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      throw Error('Handoff stayed busy');
+    };
+    await acquireHandoff();
     expect(db.prepare('SELECT room FROM waiting').get()?.room).toBe(first.roomId);
     lobby!.kill('SIGKILL');
     await once(lobby!, 'exit');
@@ -120,7 +130,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
     const pid = await ping();
     await vi.waitFor(() => expect(fs.existsSync(aiPid)).toBe(true));
     const aiProcessId = Number(fs.readFileSync(aiPid, 'utf8'));
-    expect((await guard()).status).toBe(200);
+    await acquireHandoff();
     lobby!.kill('SIGKILL');
     await once(lobby!, 'exit');
     expect(await ping()).toBe(pid);

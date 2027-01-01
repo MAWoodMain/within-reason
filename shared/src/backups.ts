@@ -31,6 +31,7 @@ export interface BackupStatus {
   testAt?: number;
   staged?: number;
   stagedUntil?: number;
+  damaged?: number[];
   failure?: string;
   last?: { at: number; action: string; actor: string; id?: number; success: boolean };
   revision: number;

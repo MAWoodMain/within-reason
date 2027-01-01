@@ -47,3 +47,5 @@ Use the same account credentials and versioned JSON routes under `/api/v1/monito
 See [operations notifications](NOTIFICATIONS.md) for account subscriptions, escalation and scheduled reports.
 
 See [development feedback](DEVELOPMENT_FEEDBACK.md) for private issues, matched release comparisons and reviewed publication.
+
+See [database recovery](BACKUPS.md) for the independent backup worker. Recovery incidents use the existing subscription and escalation rules.

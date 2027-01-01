@@ -133,3 +133,10 @@ it('links replay analysis to the infrastructure cache with independent actions',
     expect(button(page.root,'Stop preloading')).toBeDefined();
   } finally { panel.destroy(); page.destroy(); }
 });
+
+it('keeps database recovery separate from settings snapshots in browser history',()=>{
+  expect(adminPath('recovery')).toBe('/admin/infrastructure/backups');
+  for(const tab of ['backups','recovery']){
+    expect(adminLocation({pathname:adminPath(tab),hash:'',search:''}).tab).toBe(tab);
+  }
+});

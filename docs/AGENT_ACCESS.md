@@ -67,3 +67,7 @@ Use the exact filename from list. Refresh and individual checks run in the backg
 Use `wr status --json` (health.read) or MCP health. Read performance.apiMs,
 performance.eventLoopDelayMs and performance.gameWrites for latency, timer
 drift and game database contention. See [sampling and migration](UNRAID_DEPLOY.md#lobby-database-performance).
+
+## Recovery controls
+
+[Database backups](BACKUPS.md#commands) are available through the monitor API, CLI and MCP. Restore commands prepare private copies only.

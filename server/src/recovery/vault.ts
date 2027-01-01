@@ -80,6 +80,7 @@ async function hashFile(file:string) {
 export class Vault {
   constructor(readonly root: string, readonly source: string) {
     mkdirSync(root,{recursive:true,mode:0o700});
+    for(const name of ['.building','.checking','.retired'])rmSync(join(root,name),{recursive:true,force:true});
   }
   private path(id:number) {
     if (!Number.isSafeInteger(id) || !pointName.test(String(id))) throw Error('Invalid snapshot');
@@ -92,11 +93,20 @@ export class Vault {
         !coverage.every(name=>/^[0-9a-f]{64}$/.test(manifest.files[name]))) throw Error('Invalid manifest');
     return manifest;
   }
+  damaged: number[] = [];
   list(): RecoveryPoint[] {
-    return readdirSync(this.root).filter(name=>pointName.test(name)).sort().reverse().map(name=>{
-      const {id,bytes,build,manual}=this.read(join(this.root,name));
-      if (String(id)!==name) throw Error('Snapshot mismatch');
-      return {id,bytes,build,manual};
+    this.damaged=[];
+    return readdirSync(this.root).filter(name=>pointName.test(name)).sort().reverse().flatMap(name=>{
+      try {
+        const {id,bytes,build,manual}=this.read(join(this.root,name));
+        if (String(id)!==name || !Number.isSafeInteger(id) || !Number.isSafeInteger(bytes) ||
+            !/^[0-9a-f]{40}$/.test(build)) throw Error('Snapshot mismatch');
+        return [{id,bytes,build,manual}];
+      } catch {
+        // Keep the original for diagnosis. Other points must remain restorable.
+        this.damaged.push(Number(name));
+        return [];
+      }
     });
   }
   async create(id:number, manual:boolean) {
@@ -134,6 +144,8 @@ export class Vault {
       }
       atomic(join(work,'manifest.json'),{manifest,checksum:digest(JSON.stringify(manifest))});
       await this.unpack(work,id);
+      for(const folder of new Set(coverage.map(name=>dirname(join(work,name))))) flush(folder);
+      flush(work);
       renameSync(work,destination);
       flush(this.root);
     } finally { rmSync(work,{recursive:true,force:true}); }
@@ -167,11 +179,20 @@ export class Vault {
   }
   async verify(id:number,mode:'verify'|'test'|'restore') {
     await this.unpack(this.path(id),id,mode);
-
+  }
+  // Offline recovery uses a separate empty output volume and a read-only vault.
+  async recoverFrom(readOnlyVault:string,id:number) {
+    if(!Number.isSafeInteger(id) || !pointName.test(String(id))) throw Error('Invalid snapshot');
+    await this.unpack(join(readOnlyVault,String(id)),id,'restore');
   }
   prune(policy:Retention,now:number) {
     const points=this.list();
+    if (this.damaged.length) return;
     const keep=retain(points,policy,now);
-    for (const {id} of points) if(!keep.has(id)) rmSync(this.path(id),{recursive:true});
+    for (const {id} of points) if(!keep.has(id)) {
+      const retired=join(this.root,'.retired');
+      renameSync(this.path(id),retired);
+      rmSync(retired,{recursive:true});
+    }
   }
 }

@@ -19,6 +19,7 @@ export class RecoveryWorker {
   private refresh() {
     const s=this.state;
     s.points=this.vault.list();
+    s.damaged=this.vault.damaged;
     s.usedBytes=s.points.reduce((total,p)=>total+p.bytes,0);
     s.freeBytes=this.vault.free();
   }
@@ -29,7 +30,10 @@ export class RecoveryWorker {
   }
   private command(now:number):{command:BackupCommand;actor:string}|undefined {
     if (!existsSync(this.request) || statSync(this.request).size>8192) return;
-    const {command,actor,revision,expires}=JSON.parse(readFileSync(this.request,'utf8'));
+    let request;
+    try {request=JSON.parse(readFileSync(this.request,'utf8'));}
+    catch {return;}
+    const {command,actor,revision,expires}=request??{};
     if (revision===this.state.revision && Number.isSafeInteger(expires) && expires>now &&
         typeof actor==='string' && /^[a-zA-Z0-9 -]{1,90}$/.test(actor) && validBackupCommand(command,this.state)) return {command,actor};
   }
@@ -74,7 +78,10 @@ export class RecoveryWorker {
         if(action==='restore' && s.staged)throw Error('Recovery already staged');
         await this.vault.verify(id,action);
         s.verified=id;
-        if(action==='test'){s.tested=id;s.testAt=now;}
+        if(action==='test'){
+          s.tested=id;s.testAt=now;
+          if(s.failure==='Restore drill failed') delete s.failure;
+        }
         if(action==='restore'){s.staged=id;s.stagedUntil=now+day;}
       }
       success=true;
