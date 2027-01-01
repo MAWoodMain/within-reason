@@ -1,3 +1,5 @@
+import { MapCache } from './orchestrator/mapCache.js';
+import { admission } from './strategy/service.js';
 import { accessList, monitorKey, publisher } from './monitor/access.js';
 import { GameController } from './games/controller.js';
 import crypto from 'node:crypto';
@@ -161,13 +163,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
   }
   const strategies = new StrategyStore(strategyPath);
-  const {replayAnalysis, mapCache} = registerStrategyRoutes(app, strategies, credentials, mapMetadata, {
-    cacheDir: options.assetCacheDir?.trim() || options.matchRunnerOptions?.assetCacheDir?.trim() || resolveDefaultAssetCacheDir(),
-    onClose: handler => server.once('close', handler),
+  const background = {
     now, serverPool, strategyPath, maintenance: maintenance.locked,
     busy: () => roomManager.getAdminRoomSnapshots().some(room =>
       room.connectedCount > 0 || isMatchStatusActive(room.matchStatus) || !!matchController.getRuntimeInfo?.(room.roomId)),
-  });
+  };
+  const cacheGate = admission(background);
+  const cacheDir = options.assetCacheDir?.trim() || options.matchRunnerOptions?.assetCacheDir?.trim() || resolveDefaultAssetCacheDir();
+  const mapCache = new MapCache(cacheDir, () => !!cacheGate());
+  server.once('close', () => mapCache.close());
+  const replayAnalysis = registerStrategyRoutes(app, strategies, credentials, mapMetadata, background, mapCache);
+
   const close = startServerLifecycle({
     infrastructure,
     strategies,

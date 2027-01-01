@@ -106,6 +106,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🌟 [Tower evolutions](docs/TD_EVOLUTIONS.md)** | Preview a tower’s special upgrade in the build menu, then unlock a new ability and a unique model at rank 10. |
 | **💥 [Tower Defense sabotage](#tower-defense-versus)** | Spend metal between waves to send extra enemies down a rival’s lane. |
 | **🗺️ [Strategy library](docs/STRATEGY_LIBRARY.md)** | Compare public duel openings by map, follow expansion and combat over time, and explore common strategies. |
+| **🗺️ [Shared map cache](docs/UNRAID_DEPLOY.md#optional-shared-map-cache)** | Preload, verify and repair shared server maps from Infrastructure or the CLI. |
 | **📊 [Replay analysis](docs/STRATEGY_LIBRARY.md#autonomous-collection)** | Administrators can schedule public duel analysis, monitor map coverage and prioritise highly rated players during idle periods. |
 | **📊 [Match history](#match-history)** | Filter combined results, compare recent win rates and open local scoreboards or public BAR replays. |
 | **💬 [In-game reports](#in-game-reports)** | Send feedback from the battlefield with match context attached. |

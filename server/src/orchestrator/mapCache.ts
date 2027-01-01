@@ -120,7 +120,10 @@ export class MapCache {
         if (typeof record.stamp === 'string') this.known.set(entry.fileName,record);
       }
     } catch { this.known.clear(); }
-    if (existsSync(this.marker)) this.configure(true);
+    if (existsSync(this.marker)) {
+      this.status.enabled=true;
+      this.start();
+    }
   }
   private save() {
     const temp = this.index+'.'+randomUUID();
@@ -178,6 +181,7 @@ export class MapCache {
     });
   }
   private async idle(signal:AbortSignal) {
+    signal.throwIfAborted();
     while (this.busy()) {
       this.status.phase = 'waiting for idle';
       await delay(15000,undefined,{signal,ref:false});
@@ -219,6 +223,8 @@ export class MapCache {
     this.recount();
   }
   private async scan(signal:AbortSignal) {
+    // Let the lobby finish binding its reservation and maintenance hooks.
+    await Promise.resolve();
     await this.idle(signal);
     signal.throwIfAborted();
     this.status.phase='checking catalogue';
@@ -279,7 +285,8 @@ export class MapCache {
     this.preview=undefined;
     for (const file of files) {
       unlinkSync(path.join(this.root,'maps',file));
-      this.files.delete(this.known.get(file)!.entry.springName);
+      const map=this.known.get(file)!.entry.springName;
+      if (this.files.get(map)===path.join(this.root,'maps',file)) this.files.delete(map);
       this.known.delete(file);
       const row=this.rows.get(file);
       if (row) Object.assign(row,{state:'missing',bytes:0,error:undefined});

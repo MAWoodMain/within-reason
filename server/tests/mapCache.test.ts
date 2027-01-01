@@ -58,12 +58,12 @@ it('rejects corrupt downloads and preserves existing conflicts',async()=>{
   expect(cache.file(entry.springName)).toBeUndefined();
 });
 
-it('waits behind a live game and cancels without starting a download',()=>{
+it('waits behind a live game and cancels without starting a download',async()=>{
   const fetch = vi.fn();
   vi.stubGlobal('fetch',fetch);
   cache = new MapCache(root,()=>true);
   cache.configure(true);
-  expect(cache.status.phase).toBe('waiting for idle');
+  await vi.waitFor(()=>expect(cache.status.phase).toBe('waiting for idle'));
   cache.configure(false);
   expect(fetch).not.toHaveBeenCalled();
 });
