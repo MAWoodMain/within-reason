@@ -7,7 +7,7 @@ export function scaler(host, now = Date.now) {
     if (!pool?.policy) { report = undefined; return true; }
     const { maximum, policy, slots, revision } = pool;
     if (!Array.isArray(slots) || slots.length !== host.count ||
-        !Number.isInteger(maximum) || maximum < 1 || maximum > host.count) throw Error('Invalid pool');
+        !Number.isInteger(maximum) || maximum < 0 || (maximum === 0 && slots.some(s => s.enabled !== false)) || maximum > host.count) throw Error('Invalid pool');
     const time = now();
     const guard=host.guard;
     const scaling=warming || !guard || guard.allowed('scale');

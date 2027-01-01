@@ -117,6 +117,15 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
     lobby!.kill('SIGKILL');
     await once(lobby!, 'exit');
     first.port = (await launch(false)).port;
+    const policyUrl = 'http://127.0.0.1:' + first.port + '/api/admin/infrastructure';
+    const headers = { Authorization: 'Bearer test-only', 'Content-Type': 'application/json' };
+    const { revision, settings } = await (await fetch(policyUrl, { headers })).json() as import('@within-reason/shared').InfrastructureStatus;
+    const publicPort = port === 30001 ? 30002 : 30001;
+    const forwardedPorts = [{ publicPort, containerPort: port }, { publicPort: 30003, containerPort: port === 8452 ? 8453 : 8452 }];
+    const save = (maxGameServers: number) => fetch(policyUrl, { method: 'PUT', headers,
+      body: JSON.stringify({ revision, settings: { ...settings, maxGameServers, forwardedPorts } }) });
+    expect((await save(2)).status).toBe(400);
+    expect((await save(1)).status).toBe(200);
     const original = await connect(first.port, first.roomId, first.hostToken);
     original.ws.send(JSON.stringify({ type: 'start_match' }));
     await vi.waitFor(() => {
@@ -125,7 +134,7 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
       if (failure) throw new Error(failure.detail);
       expect(original.messages.some(m => m.includes('"LIVE"'))).toBe(true);
     }, { timeout: 5000 });
-    expect((await fence(true)).status).toBe(409);
+    expect((await fence(true, 1)).status).toBe(409);
     expect(db.prepare('SELECT room FROM waiting').get()).toBeUndefined();
     const pid = await ping();
     await vi.waitFor(() => expect(fs.existsSync(aiPid)).toBe(true));
@@ -136,6 +145,8 @@ socket.bind(Number(/HostPort=(\\d+)/.exec(script)[1]),'127.0.0.1', () => {
     expect(await ping()).toBe(pid);
     const second = await launch(false);
     expect(second.capacity).toMatchObject({ inUse: 1, available: 0 });
+    const payload = await fetch('http://127.0.0.1:' + second.port + '/api/rooms/' + first.roomId + '/launch?token=' + first.hostToken);
+    expect(await payload.json()).toMatchObject({ hostPort: publicPort });
     const restored = await connect(second.port, first.roomId, first.hostToken);
     expect(restored.messages.some(m => m.includes('"LIVE"'))).toBe(true);
     expect(await ping()).toBe(pid);

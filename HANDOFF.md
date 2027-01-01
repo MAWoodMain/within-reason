@@ -23,6 +23,7 @@ Keep feature details with their implementation guides. Update this index when a 
 - [Lobby feedback](docs/ARCHITECTURE.md#lobby-feedback) covers pending commands, per-member patches and reconnect recovery.
 - [Database recovery](docs/BACKUPS.md) covers scheduled online backups, verification, staged recovery and offline restores.
 - [Lobby performance](docs/UNRAID_DEPLOY.md#lobby-database-performance) covers game persistence, SSD migration and status counters.
+- 🔌 [Port management](docs/PORT_MANAGEMENT.md) maps forwarded UDP ports and caps admission. Deploy the matching scaler for sparse worker pools. External verification requires an off-network sender.
 - [Live server settings](docs/UNRAID_DEPLOY.md#live-server-settings) control admission and future lobby timers. The default container owns its games. The optional [independent worker deployment](docs/INDEPENDENT_GAMES.md) restores active rooms after a lobby restart. [Rolling updates](docs/ROLLING_UPDATES.md) replace only idle workers. [Worker scaling](docs/WORKER_SCALING.md) shares the release controller and protects reservations during idle shutdown.
 - [Independent services](docs/SERVICE_DEPLOYMENT.md) split ingress, static downloads and replay processing from the lobby. Only one process owns the finished archive.
 

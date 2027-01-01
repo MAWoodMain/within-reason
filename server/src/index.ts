@@ -1,3 +1,4 @@
+import { usablePorts } from '@within-reason/shared';
 import { measureLobby } from './app/performance.js';
 import { MapCache } from './orchestrator/mapCache.js';
 import { admission } from './strategy/service.js';
@@ -143,7 +144,9 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         scaling: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 },
       }) },
     settings => {
-      serverPool.setAdmissionLimit(settings.maxGameServers, settings.forwardedPorts);
+      const ports = settings.forwardedPorts && usablePorts(settings.forwardedPorts,
+        settings.scaling ? serverPool.getCapacity() : undefined);
+      serverPool.setAdmissionLimit(settings.maxGameServers, ports);
       roomManager.setLobbyTimeouts(settings.lobbyIdleTimeoutMinutes * 60_000, settings.hostDisconnectGraceSeconds * 1000);
     },
     now, serverPool,

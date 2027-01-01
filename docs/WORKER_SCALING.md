@@ -1,12 +1,12 @@
 # 📈 Automatic worker scaling
 
-Open **Admin → Infrastructure → Game servers** on a [rolling deployment](ROLLING_UPDATES.md). Set the limits and choose **Apply changes**. Settings take effect without restarting the lobby. The controller needs one explicitly named Compose service per forwarded UDP port. Changing the number of provisioned ports still requires host work.
+Open **Admin → Infrastructure → Game servers** on a [rolling deployment](ROLLING_UPDATES.md). Set the limits and choose **Apply changes**. Settings take effect without restarting the lobby. The controller needs one explicitly named Compose service per forwarded UDP port. Changing the number of provisioned ports still requires host work. [Port management](PORT_MANAGEMENT.md) selects the slots available for games. Update the controller alongside the lobby so scaling skips excluded slots outside release warmup.
 
 | Control | Initial setting on a three-slot host | Effect |
 | --- | --- | --- |
 | Automatic worker scaling | On | Turn off to keep the maximum number of workers running. |
 | Minimum workers | 1 | Keep at least one ready when quiet. |
-| Concurrent games | 3 | Maximum concurrent starts and normal pool size, bounded by the host ceiling. |
+| Concurrent games | 3 | Maximum concurrent starts and normal pool size, bounded by the forwarded pool. |
 | Spare workers | 1 | Keep this many extra workers above occupied slots when possible. Zero allows cold starts. |
 | Idle shutdown | 15 minutes | Stop excess idle workers one at a time after this delay. |
 

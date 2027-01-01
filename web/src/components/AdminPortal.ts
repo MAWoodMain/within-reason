@@ -55,6 +55,7 @@ export interface AdminPortalOptions {
 }
 
 export class AdminPortal {
+  private readonly expandedSections = new Set<string>();
   private readonly root: HTMLElement;
   private readonly options: AdminPortalOptions;
 
@@ -122,7 +123,7 @@ export class AdminPortal {
     this.tab = tab;
     if (this.metricsView instanceof BackupPanel || this.metricsView instanceof MapCachePanel || this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel || this.metricsView instanceof DirectorPanel) this.metricsView.destroy();
     this.metricsView = undefined;
-    if (tab === 'infrastructure' || tab === 'releases') {
+    if (tab === 'infrastructure' || tab === 'ports' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
     } else if (tab==='recovery') {
@@ -506,10 +507,19 @@ export class AdminPortal {
       attrs:{ type:'button', 'aria-expanded':'false', 'aria-controls':'admin-sections' } });
     tabs.id = 'admin-sections';
     menu.onclick = () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true'));
-    let group = '';
+    const groups = new Map<string, HTMLDetailsElement>();
     for (const [id, label, section] of pages) {
       if (!this.accountsEnabled && section === 'Access') continue;
-      if (group !== section) tabs.append(el('small', { text: group = section }));
+      if (!groups.has(section)) {
+        const group = el('details', {}, el('summary', { text: section }));
+        group.open = this.expandedSections.has(section);
+        group.addEventListener('toggle', () => {
+          if (group.open) this.expandedSections.add(section);
+          else this.expandedSections.delete(section);
+        });
+        groups.set(section, group);
+        tabs.append(group);
+      }
       const tab = el('a', { className: 'admin-tab-' + id, text: label,
         attrs: { href: adminPath(id), ...(id === this.tab && { 'aria-current': 'page' }) } });
       tab.addEventListener('click', event => {
@@ -517,7 +527,7 @@ export class AdminPortal {
         event?.preventDefault?.();
         this.switchTab(id);
       });
-      tabs.append(tab);
+      groups.get(section)!.append(tab);
     }
     const content = el('div', { className: 'admin-page' });
     container.append(el('div', { className: 'admin-workspace' }, menu, tabs, content));

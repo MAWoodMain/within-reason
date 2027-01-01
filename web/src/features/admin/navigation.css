@@ -2,10 +2,12 @@
 .admin-workspace { display:grid; grid-template-columns: 212px minmax(0,1fr); gap: 1.4rem; align-items:start }
 .admin-page { display:grid; gap:1rem; min-width:0; grid-template-columns: minmax(0,1fr) }
 .admin-rail { position:sticky; top:1rem; display:grid; gap:.18rem; padding:.8rem; background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; max-height:calc(100dvh - 2rem); overflow:auto }
-.admin-rail small, .admin-eyebrow { font:600 .7rem var(--font-mono); color:var(--text-muted); letter-spacing:.12em; text-transform:uppercase }
-.admin-rail small { padding:1.25rem .68rem .36rem }
-.admin-rail small:first-child { padding-top:.35rem }
-.admin-rail a { color:var(--text); font-size:.86rem; font-weight:500; text-decoration:none; border-radius:6px; padding:.72rem; white-space:nowrap }
+.admin-rail summary, .admin-eyebrow { font:600 .7rem var(--font-mono); color:var(--text-muted); letter-spacing:.12em; text-transform:uppercase }
+.admin-rail summary { padding:.85rem .68rem; cursor:pointer; border-radius:6px }
+.admin-rail summary:hover { background:var(--bg-card); color:var(--text) }
+.admin-rail details:has([aria-current=page]) summary { color:var(--accent) }
+.admin-rail summary:focus-visible { outline:2px solid var(--accent) }
+.admin-rail a { display:block; color:var(--text); font-size:.86rem; font-weight:500; text-decoration:none; border-radius:6px; padding:.72rem; white-space:nowrap }
 .admin-rail a:hover { background:var(--bg-card) }
 .admin-rail [aria-current=page] { background:#f2a90016; color:var(--accent); box-shadow:inset 3px 0 var(--accent) }
 .admin-rail a:focus-visible { outline:2px solid var(--accent) }
@@ -23,8 +25,8 @@
 .admin-page .ra-stack label:has(input[type=checkbox]) { display:flex; align-items:center }
 @media(max-width:960px) {
   .admin-workspace { grid-template-columns:minmax(0,1fr);gap:.75rem }
-  .admin-rail { position:static; display:flex; flex-wrap:wrap; padding:.5rem; max-height:none }
-  .admin-rail small { display:none }
+  .admin-rail { position:static; padding:.5rem; max-height:none }
+  .admin-rail summary { min-height:44px }
   .admin-rail a { flex:auto; padding:.6rem; text-align:center; font-size:.8rem }
   .admin-portal .admin-top-header { padding:.85rem }
 }
@@ -36,7 +38,6 @@
   .admin-page .admin-stat-value { font-size:.95rem }
   .admin-page .admin-live-stats-grid > :last-child:nth-child(odd) { grid-column:1/-1 }
   .admin-portal .admin-version { font-size:.76rem }
-  .admin-rail { display:grid;grid-template-columns:1fr 1fr }
   .admin-rail a { padding:.48rem; white-space:normal }
 }
 .ops-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.65rem; font-size:.9rem }

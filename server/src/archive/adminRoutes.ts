@@ -1,3 +1,5 @@
+import { checkForward } from '../orchestrator/portCheck.js';
+import { portPoolError } from '@within-reason/shared';
 import { cacheHandler, type MapCache } from '../orchestrator/mapCache.js';
 import { accessList } from '../monitor/access.js';
 import { registerAgentRoutes } from '../routes/agents.js';
@@ -952,6 +954,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     replayBufferBytes: roomManager.getReplayMemoryBytes(),
   });
   const infrastructureStatus = () => ({
+    reservedPorts: serverPool.listReservations().map(r => r.port),
     performance: deps.performance?.(),
     workers: deps.workers?.(),
     releases: deps.infrastructure.releaseStatus(),
@@ -995,6 +998,19 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
       } else if (req.method !== 'GET') return res.sendStatus(405);
       return res.json(deps.resilience.snapshot());
     } catch { return res.sendStatus(503); }
+  });
+  let checking = false;
+  adminRouter.post('/infrastructure/check-port', async (req, res) => {
+    if (!req.is('application/json')) return res.sendStatus(415);
+    if (portPoolError([req.body])) return res.sendStatus(400);
+    if (serverPool.listReservations().some(r => serverPool.publicPort(r.port) === req.body.publicPort))
+      return res.json({ result: 'busy' });
+    if (checking) return res.sendStatus(429);
+    checking = true;
+    try {
+      const result = await serverPool.checkPort(req.body.containerPort, () => checkForward(req.body));
+      return res.json({ result });
+    } finally { checking = false; }
   });
   adminRouter.get('/infrastructure', (_req, res) => {
     res.json(infrastructureStatus());

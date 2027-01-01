@@ -176,7 +176,7 @@ export class ServerPool {
   }
 
   setAdmissionLimit(limit: number, ports?: ForwardedPort[]): void {
-    if (!Number.isInteger(limit) || limit < 1 || limit > Math.max(1, ports?.length ?? this.maxPort - this.basePort + 1)) {
+    if (!Number.isInteger(limit) || limit < (ports?.length === 0 ? 0 : 1) || limit > (ports?.length ?? this.maxPort - this.basePort + 1)) {
       throw new RangeError('Admission limit outside configured UDP range');
     }
     this.mappings = ports && new Map(ports.map(p => [p.containerPort, p.publicPort]));

@@ -320,6 +320,7 @@ interface TimingSummary {
 }
 
 export interface InfrastructureStatus {
+  reservedPorts?: number[];
   performance?: {
     apiMs: TimingSummary;
     eventLoopDelayMs: TimingSummary;

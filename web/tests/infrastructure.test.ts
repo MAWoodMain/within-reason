@@ -117,3 +117,60 @@ it('shows sleeping workers and submits the scaling policy separately from lobby 
     expect(writes[0]).toEqual({ revision: 4, settings: { ...defaults, scaling: { ...defaults.scaling, idleMinutes: 7 } } });
   } finally { panel.destroy(); }
 });
+
+it('edits forwarded ports on their own page and previews reduced worker limits', async () => {
+  createFakeDom();
+  const defaults = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+    scaling: { automatic: true, minimum: 2, spare: 2, idleMinutes: 15 } };
+  const writes: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_, init) => {
+    if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+    return Response.json({ defaults, settings: defaults, reservedPorts: [8452], revision: 3,
+      capacity: { inUse: 1, available: 1, basePort: 8452, maxPort: 8453 } });
+  }));
+  const panel = new InfrastructurePanel(vi.fn(), 'ports');
+  try {
+    await flushMicrotasks();
+    const form = findNodes(panel.root, n => n.tagName === 'FORM')[0]!;
+    const inputs = findNodes(form, n => n.tagName === 'INPUT');
+    expect(inputs[0]!.disabled).toBe(true);
+    inputs[2]!.value = '8452';
+    inputs[2]!.dispatch('input');
+    expect(collectText(form)).toContain('only once');
+    form.dispatch('submit', { preventDefault() {} });
+    expect(writes).toHaveLength(0);
+    findNodes(form, n => n.textContent === 'Remove')[1]!.click();
+    expect(collectText(form)).toContain('reduce concurrent games to 1');
+    form.dispatch('submit', { preventDefault() {} });
+    await flushMicrotasks();
+    expect(writes).toEqual([{ revision: 3, settings: { ...defaults, maxGameServers: 1,
+      forwardedPorts: [{ publicPort: 8452, containerPort: 8452 }],
+      scaling: { ...defaults.scaling, minimum: 1, spare: 1 } } }]);
+  } finally { panel.destroy(); }
+});
+
+it('merges a router range with existing rows and counts only provisioned slots', async () => {
+  createFakeDom();
+  const defaults = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60,
+    scaling: { automatic: true, minimum: 1, spare: 1, idleMinutes: 15 } };
+  const writes: unknown[] = [];
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (_, init) => {
+    if (init?.method === 'PUT') writes.push(JSON.parse(String(init.body)));
+    return Response.json({ defaults, settings: defaults, revision: 0,
+      capacity: { inUse: 0, available: 2, basePort: 8452, maxPort: 8453 } });
+  }));
+  const panel = new InfrastructurePanel(vi.fn(), 'ports');
+  try {
+    await flushMicrotasks();
+    const form = findNodes(panel.root, n => n.tagName === 'FORM')[0]!;
+    findNodes(form, n => n.textContent === '+ Add range')[0]!.click();
+    const inputs = findNodes(form, n => n.tagName === 'INPUT');
+    inputs[0]!.value = '8452';
+    inputs[1]!.value = '8460';
+    findNodes(form, n => n.textContent === 'Add to list')[0]!.click();
+    expect(collectText(form)).toContain('9 mappings · Maximum 2 concurrent games');
+    form.dispatch('submit', { preventDefault() {} });
+    expect(writes[0]).toMatchObject({ settings: { forwardedPorts: Array.from({ length: 9 },
+      (_, i) => ({ publicPort: 8452 + i, containerPort: 8452 + i })) } });
+  } finally { panel.destroy(); }
+});

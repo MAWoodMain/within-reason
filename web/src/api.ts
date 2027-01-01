@@ -1301,3 +1301,11 @@ export async function adminMapCache(signal: AbortSignal, command?: import('@with
   });
   return parseJsonResponse<import('@within-reason/shared').MapCacheReport>(response);
 }
+
+export async function checkPort(pair: import('@within-reason/shared').ForwardedPort, signal: AbortSignal) {
+  const response = await fetch('/api/admin/infrastructure/check-port', {
+    method: 'POST', credentials: 'same-origin', signal,
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(pair),
+  });
+  return parseJsonResponse<{ result: import('@within-reason/shared').PortCheck }>(response);
+}

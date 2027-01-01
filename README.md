@@ -74,6 +74,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🎮 [Independent game workers](docs/INDEPENDENT_GAMES.md)** | Keep playing with your bots through a lobby restart on a worker-enabled server. |
 | **🔄 [Rolling updates](docs/ROLLING_UPDATES.md)** | Manage automatic deployments and rollback from Infrastructure while active games finish on their original workers. |
 | **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
+| **🔌 [Port management](docs/PORT_MANAGEMENT.md)** | Map public UDP ports to container ports, test delivery and set the maximum game capacity. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
 | **⚡ [Lobby feedback](docs/ARCHITECTURE.md#lobby-feedback)** | See pending changes immediately and check your Ready status while the server confirms it. |
 | **🛟 [Database backups](docs/BACKUPS.md)** | Check recovery points, change retention and restore private copies from Infrastructure. |
@@ -482,7 +483,7 @@ docker run -d \
 ```
 
 - **Ports:** Expose `8453/TCP` behind HTTPS (e.g. Nginx reverse proxy with WebSockets) and port-forward **`8452/UDP`** on your router for single-server BAR gameplay connections (default `WITHIN_REASON_MAX_GAME_SERVERS=1`).
-- **Multi-Lobby Port Range:** Each concurrent game server uses one sequential UDP port starting at `BAR_HOST_PORT` (`8452`). For example, setting `WITHIN_REASON_MAX_GAME_SERVERS=5` uses **UDP `8452–8456`** (`-p 8452-8456:8452-8456/udp` or `network_mode: host`); forwarding **UDP `8452–8460`** on your router leaves headroom to scale up without updating router rules.
+- **Multi-Lobby Port Range:** By default each concurrent game server uses one sequential UDP port starting at `BAR_HOST_PORT` (`8452`). For example, setting `WITHIN_REASON_MAX_GAME_SERVERS=5` uses **UDP `8452–8456`** (`-p 8452-8456:8452-8456/udp` or `network_mode: host`); forwarding **UDP `8452–8460`** on your router leaves headroom to scale up without updating router rules.
 - **Unraid NAS:** See the step-by-step Unraid + Nginx Proxy Manager guide in **[docs/UNRAID_DEPLOY.md](docs/UNRAID_DEPLOY.md)**.
 
 ### Option B — Run Directly on a Linux Host
@@ -573,7 +574,7 @@ SMTP sends a dummy code to the specified inbox. Resend always uses its simulator
 | `WITHIN_REASON_ACCOUNTS_DB` | `/data/accounts.sqlite` (Docker) | Persistent account and session database |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling match archive budget in GiB. See [retention and pinning](docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md#diagnostic-and-feedback-retention). |
 | `WITHIN_REASON_METRICS_DB_PATH` | `/data/metrics.sqlite` (Docker) | Persistent gameplay metrics independent of archive size eviction |
-| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Host ceiling for concurrent `spring-dedicated` matches. Set a lower live limit in Admin → Infrastructure. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` | Default pool size and independent worker ceiling. A saved [port pool](docs/PORT_MANAGEMENT.md) sets the live limit. Example: `5` uses UDP `8452–8456` (forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies expire automatically |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Grace period before host control transfers to an eligible connected player after an unexpected disconnect |
 | `TRUST_PROXY` | `1` (Docker) | Trust reverse-proxy `X-Forwarded-*` headers for rate limiting & `Secure` cookies |

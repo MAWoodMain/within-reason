@@ -57,7 +57,7 @@ Open `/admin/infrastructure/map-cache` to check disk usage, free space, catalogu
 | `WITHIN_REASON_DIAGNOSTICS_TOKEN` | Disabled by default | Separate random secret for 30-day read-only summaries. Use at least 32 characters and enable Password Mask. |
 | `WITHIN_REASON_DIAGNOSTICS_DETAIL_TOKEN` | Disabled by default | Independent secret for trusted internal match investigations. Keep it out of external tools. |
 | `WITHIN_REASON_ARCHIVE_MAX_GB` | `10` | Rolling budget (in GiB) for the match archive stored at `/data/match-archive` inside `/data` (evicts oldest eligible unpinned matches first) |
-| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Host ceiling and default for concurrent game servers. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
+| `WITHIN_REASON_MAX_GAME_SERVERS` | `1` *(example: `5`)* | Default game pool size and independent worker ceiling. Defaults to `1` (`8452/UDP`). Example: `5` uses UDP `8452–8456` (router forwarding `8452–8460` leaves headroom) |
 | `WITHIN_REASON_LOBBY_IDLE_TIMEOUT_MINUTES` | `15` | Minutes before empty, inactive waiting lobbies automatically close |
 | `WITHIN_REASON_HOST_DISCONNECT_GRACE_SECONDS` | `60` | Seconds before host privileges migrate to a connected player with Can host after an unexpected disconnect |
 
@@ -206,12 +206,12 @@ For restricted reporting, use a separate environment containing only the service
 
 ## Live server settings
 
-Open **Admin → Infrastructure** to see current reservations, available slots, host load and memory. The panel refreshes every ten seconds. Host readings may include other containers. They do not trigger automatic scaling.
+Open **Admin → Infrastructure → Game servers** to see current reservations, available slots, host load and memory. The panel refreshes every ten seconds. Host readings may include other containers. They do not trigger automatic scaling.
 
-1. Provision a safe UDP range once. With `WITHIN_REASON_MAX_GAME_SERVERS=5` and base port 8452, publish and forward UDP 8452–8456. The default ceiling of one allows one match. Raising that ceiling requires host configuration and a restart while idle.
-2. Set **Concurrent games** between one and the host ceiling. With three reservations, lowering the limit to two leaves all three intact. The next start is allowed when only one remains. The public capacity count includes draining games. Servers start on demand.
+1. Provision a safe UDP range once. With `WITHIN_REASON_MAX_GAME_SERVERS=5` and base port 8452, publish and forward UDP 8452–8456. For different public and container ports or a sparse list, configure [Port management](PORT_MANAGEMENT.md). Provision extra independent workers on the host while idle.
+2. Set **Concurrent games** between one and the number of forwarded pairs. With three reservations, lowering the limit to two leaves all three intact. The next start is allowed when only one remains. The public capacity count includes draining games. Servers start on demand.
 3. Set **Idle lobby** (1–1440 minutes) and **Host reconnect** (1–3600 seconds). Existing timers finish on their original schedule. New timers use the saved values.
-4. Select **Apply changes**. Values equal to the host default follow subsequent host changes. **Use host defaults** stages removal of all overrides until you apply. If someone else saved first, reload settings before editing again.
+4. Select **Apply changes**. Values equal to the host default follow subsequent host changes. **Use host defaults** resets server settings when you apply and keeps saved port pairs. If someone else saved first, reload settings before editing again.
 
 The single lobby stores overrides and the audit history in `infrastructure.sqlite` beside the match archive directory. Preserve it in backups. The panel shows the latest 20 changes with an account ID or shared admin access method. A smaller host ceiling caps an existing override until capacity is restored or settings are saved again.
 

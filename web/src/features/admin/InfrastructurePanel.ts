@@ -1,3 +1,5 @@
+import { usablePorts } from '@within-reason/shared';
+import { PortPool } from './PortPool.js';
 import type { InfrastructureChange, InfrastructureStatus, ReleaseAction, ReleaseStatus, RuntimeSettings } from '@within-reason/shared';
 import { adminInfrastructure, ApiError, requestRelease } from '../../api.js';
 import { el } from '../../dom.js';
@@ -18,9 +20,18 @@ const scalingFields = [
   ['minimum', 'Minimum workers'], ['spare', 'Spare workers'], ['idleMinutes', 'Idle shutdown (min)'],
 ] as const;
 
+function portCeiling(data: InfrastructureStatus) {
+  const { settings, defaults, capacity } = data;
+  return settings.forwardedPorts ? usablePorts(settings.forwardedPorts, settings.scaling ? capacity : undefined).length
+    : defaults.maxGameServers;
+}
+
 function historyItem(item: InfrastructureStatus['history'][number]) {
   const changes = fields.filter(([key]) => item.before[key] !== item.after[key])
     .map(([key, name]) => name + ' ' + item.before[key] + ' → ' + item.after[key]);
+  if (JSON.stringify(item.before.forwardedPorts) !== JSON.stringify(item.after.forwardedPorts)) {
+    changes.push('UDP ports · ' + (item.after.forwardedPorts?.map(p => p.publicPort + ' → ' + p.containerPort).join(', ') ?? 'Host defaults'));
+  }
   const before = item.before.scaling;
   const after = item.after.scaling;
   if (after) {
@@ -65,7 +76,7 @@ export class InfrastructurePanel {
   private readonly feedback = el('p', { attrs: { role: 'status' } });
   readonly root = el('div', { className: 'ra-dashboard' },
     el('section', { className: 'panel ra-stack' },
-      el('div', { className: 'ra-heading' }, title('Game servers'), el('div',{className:'ra-actions'},el('a',{attrs:{href:'/admin/infrastructure/backups'},text:'Backups'}),el('a',{attrs:{href:'/admin/infrastructure/map-cache'},text:'Map cache'}),this.refresh)),
+      el('div', { className: 'ra-heading' }, title('Game servers'), el('div',{className:'ra-actions'},el('a',{attrs:{href:'/admin/infrastructure/ports'},text:'Port management'}),el('a',{attrs:{href:'/admin/infrastructure/backups'},text:'Backups'}),el('a',{attrs:{href:'/admin/infrastructure/map-cache'},text:'Map cache'}),this.refresh)),
       this.stats, this.state, this.workers, this.form, this.message),
     this.releases,
     el('section', { className: 'panel ra-stack' }, title('Recent settings changes'), this.history));
@@ -77,19 +88,34 @@ export class InfrastructurePanel {
   private resetting = false;
   private sequence = 0;
 
-  constructor(private readonly expire: () => void, private readonly page?: 'releases' | 'infrastructure') {
+  private readonly ports?: PortPool;
+  constructor(private readonly expire: () => void, private readonly page?: 'releases' | 'infrastructure' | 'ports') {
+    if (page === 'ports') {
+      this.ports = new PortPool(this.controller.signal, () => {
+        this.dirty = true;
+        this.message.textContent = 'Unsaved changes';
+        this.previewPorts();
+      });
+      this.form.replaceChildren(this.ports.root, this.host, el('div', { className: 'ra-actions' },
+        this.save, this.refresh, el('a', { text: 'Game servers', attrs: { href: '/admin/infrastructure' } })));
+      this.root.replaceChildren(el('section', { className: 'panel ra-stack' }, this.form, this.message));
+    }
     if (page === 'releases') this.root.replaceChildren(this.releases, this.message);
     this.releases.hidden = this.form.hidden = true;
     this.save.disabled = true;
     this.refresh.addEventListener('click', () => void this.load(undefined, true));
     this.reset.addEventListener('click', () => {
       if (!this.current) return;
-      this.fill(this.current.defaults);
+      const { defaults, settings } = this.current;
+      this.fill(settings.forwardedPorts ? { ...defaults, forwardedPorts: settings.forwardedPorts,
+        maxGameServers: Math.min(defaults.maxGameServers, portCeiling(this.current)) } : defaults);
       this.dirty = this.resetting = true;
       this.save.disabled = false;
-      this.message.textContent = 'Apply changes to remove overrides and follow host defaults.';
+      this.message.textContent = settings.forwardedPorts ? 'Apply changes to restore server defaults and keep forwarded ports.' :
+        'Apply changes to remove overrides and follow host defaults.';
     });
     this.form.addEventListener('input', () => {
+      if (this.ports) return;
       this.dirty = true;
       this.resetting = false;
       this.save.disabled = false;
@@ -98,6 +124,11 @@ export class InfrastructurePanel {
     this.form.addEventListener('submit', event => {
       event.preventDefault();
       if (!this.current || this.save.disabled) return;
+      if (this.ports) {
+        const settings = this.previewPorts();
+        if (settings) void this.load({ revision: this.current.revision, settings });
+        return;
+      }
       const values = { ...this.current.settings };
       fields.forEach(([key], i) => { values[key] = Number(this.inputs[i]!.value); });
       if (values.scaling) {
@@ -110,7 +141,7 @@ export class InfrastructurePanel {
           return;
         }
       }
-      void this.load({ revision: this.current.revision, settings: this.resetting ? null : values });
+      void this.load({ revision: this.current.revision, settings: this.resetting && !values.forwardedPorts ? null : values });
     });
     void this.load();
   }
@@ -175,6 +206,29 @@ export class InfrastructurePanel {
       this.feedback, ...r.history.slice(0, 5).map(hint));
   }
 
+  private previewPorts() {
+    if (!this.ports || !this.current) return;
+    const { settings, capacity } = this.current;
+    const forwardedPorts = this.ports.pairs;
+    const maxGameServers = Math.max(1, Math.min(settings.maxGameServers, this.ports.maximum));
+    const next = { ...settings, forwardedPorts, maxGameServers };
+    const changes: string[] = [];
+    if (maxGameServers < settings.maxGameServers) changes.push('concurrent games to ' + maxGameServers);
+    if (settings.scaling) {
+      next.scaling = { ...settings.scaling, minimum: Math.max(1, settings.scaling.minimum) };
+      for (const key of ['minimum', 'spare'] as const) {
+        if (next.scaling[key] > maxGameServers) {
+          next.scaling[key] = maxGameServers;
+          changes.push(key + ' workers to ' + maxGameServers);
+        }
+      }
+    }
+    this.host.textContent = (settings.scaling ? 'Provisioned container ports ' + capacity.basePort + '–' + capacity.maxPort + '. ' : '') +
+      (this.ports.error ?? (changes.length ? 'Saving will reduce ' + changes.join(', ') + '.' : 'Concurrent games set to ' + maxGameServers + '.'));
+    this.save.disabled = !this.dirty || !!this.ports.error;
+    return this.ports.error ? undefined : next;
+  }
+
   private fill(settings: RuntimeSettings) {
     this.scaling.hidden = !settings.scaling;
     if (settings.scaling) {
@@ -182,7 +236,7 @@ export class InfrastructurePanel {
       for (const [i, [key]] of scalingFields.entries()) {
         this.limits[i]!.required = true;
         this.limits[i]!.value = String(settings.scaling[key]);
-        this.limits[i]!.max = String(key === 'idleMinutes' ? 1440 : this.current!.defaults.maxGameServers);
+        this.limits[i]!.max = String(key === 'idleMinutes' ? 1440 : portCeiling(this.current!));
       }
     }
     fields.forEach(([key], i) => { this.inputs[i]!.value = String(settings[key]); });
@@ -191,13 +245,28 @@ export class InfrastructurePanel {
   private async load(change?: InfrastructureChange, reload = false) {
     const seq = ++this.sequence;
     clearTimeout(this.timer);
-    const controls = [...this.inputs, ...this.limits, this.automatic, this.reset, this.refresh, this.save];
+    const controls: Array<HTMLInputElement | HTMLButtonElement | HTMLFieldSetElement> = [...this.inputs, ...this.limits, this.automatic, this.reset, this.refresh, this.save];
+    if (this.ports) controls.push(this.ports.root);
     if (change || reload) controls.forEach(control => { control.disabled = true; });
     const active = () => !this.controller.signal.aborted && seq === this.sequence;
     try {
       const data = await adminInfrastructure(this.controller.signal, change);
       if (!active()) return;
       const { capacity: c, system: s, settings, defaults, overrides } = data;
+      if (this.ports) {
+        if (!this.dirty || change || reload) {
+          this.current = data;
+          this.dirty = false;
+          this.ports.fill(data, settings.forwardedPorts);
+          this.form.hidden = false;
+          this.message.textContent = change ? 'Changes saved.' : '';
+        } else {
+          this.ports.lock(data.reservedPorts ?? []);
+          if (data.revision !== this.current?.revision) this.message.textContent = 'Settings changed elsewhere. Reload before saving.';
+        }
+        return;
+      }
+      const ceiling = portCeiling(data);
       this.stats.replaceChildren(
         buildStatCard('Reserved slots', String(c.inUse) + ' / ' + settings.maxGameServers),
         buildStatCard('Available', String(c.available)),
@@ -215,7 +284,7 @@ export class InfrastructurePanel {
           buildStatCard('Database busy · retries / timeouts since startup', gameWrites.busyRetries + ' / ' + gameWrites.busyErrors));
       }
       this.state.textContent = (c.inUse > settings.maxGameServers ? 'Draining · New games wait until usage falls below the limit. ' : '') +
-        'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + defaults.maxGameServers + ' · Refreshes every 10 seconds';
+        (settings.forwardedPorts ? 'Forwarded UDP ports · ' + settings.forwardedPorts.length : 'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + ceiling) + ' · Refreshes every 10 seconds';
       this.renderReleases(data.releases);
       const workers = data.workers;
       const pool = data.releases?.pool;
@@ -251,12 +320,12 @@ export class InfrastructurePanel {
         this.fill(settings);
         this.dirty = this.resetting = false;
         this.form.hidden = false;
-        this.inputs[0]!.max = String(defaults.maxGameServers);
+        this.inputs[0]!.max = String(ceiling);
         this.inputs[1]!.max = String(Math.max(1440, defaults.lobbyIdleTimeoutMinutes));
         this.inputs[2]!.max = String(Math.max(3600, defaults.hostDisconnectGraceSeconds));
-        this.host.textContent = 'Host defaults · ' + defaults.maxGameServers + ' games · ' +
+        this.host.textContent = ceiling === 0 ? 'No forwarded worker ports. Add a mapping in Port management.' : 'Maximum ' + ceiling + ' concurrent games · Host defaults · ' + defaults.maxGameServers + ' games · ' +
           defaults.lobbyIdleTimeoutMinutes + ' min idle · ' + defaults.hostDisconnectGraceSeconds + ' sec reconnect' +
-          ((overrides.maxGameServers ?? 0) > defaults.maxGameServers ? ' · Saved limit capped by host' : '');
+          ((overrides.maxGameServers ?? 0) > ceiling ? ' · Saved limit capped by host' : '');
         this.message.textContent = change ? 'Changes saved.' : '';
       } else if (data.revision !== this.current?.revision) {
         this.message.textContent = 'Settings changed elsewhere. Reload settings to discard your edits and see the latest values.';
@@ -269,6 +338,7 @@ export class InfrastructurePanel {
       if (active()) {
         controls.forEach(control => { control.disabled = false; });
         this.save.disabled = !this.dirty;
+        this.previewPorts();
         this.timer = setTimeout(() => void this.load(), 10_000);
       }
     }

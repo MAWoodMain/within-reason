@@ -116,3 +116,21 @@
 @media (min-width: 801px) {
   .ra-dashboard .panel > .ra-columns { gap: 3rem; }
 }
+
+.port-pool { border:1px solid var(--border); border-radius:var(--radius); padding:1rem; min-width:0 }
+.port-pair { display:grid; gap:.75rem; grid-template-columns:repeat(2,minmax(0,1fr)) 1fr auto; align-items:center }
+.port-pair input { width:100%; min-width:0 }
+.port-pair span { font-size:.85rem; color:var(--text-muted) }
+@media(max-width:1150px) {
+  .port-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .port-pair .ra-actions { grid-column:1/-1 }
+  .port-pair span { grid-column:1/-1 }
+}
+.port-pair span.verified { color:var(--green) }
+.port-pair span.warning { color:var(--accent) }
+@media(min-width:1151px) {
+  .port-pair > :is(span, .ra-actions) { margin-top:1.5rem }
+}
+@media(max-width:1150px) {
+  .port-pair + .port-pair { border-top:1px solid var(--border); padding-top:1rem }
+}

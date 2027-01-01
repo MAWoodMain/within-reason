@@ -1,4 +1,4 @@
-import { portPoolError } from '@within-reason/shared';
+import { portPoolError, usablePorts } from '@within-reason/shared';
 import type { ServerPool } from './serverPool.js';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -38,19 +38,19 @@ export class Infrastructure {
       this.overrides = JSON.parse(String(last.overrides));
     }
     this.settings = { ...defaults, ...this.overrides };
-    if (defaults.scaling && pool && this.settings.forwardedPorts) {
-      const { basePort, maxPort } = pool.getCapacity();
-      // Never silently fall back to unforwarded slots after a host resize.
-      this.settings.forwardedPorts = this.settings.forwardedPorts.filter(
-        p => p.containerPort >= basePort && p.containerPort <= maxPort);
-    }
-    this.settings.maxGameServers = Math.max(1, Math.min(this.settings.forwardedPorts?.length ?? defaults.maxGameServers, this.settings.maxGameServers));
+    const ceiling = this.ceiling(this.settings.forwardedPorts);
+    this.settings.maxGameServers = Math.min(ceiling, this.settings.maxGameServers);
     if (this.defaults.scaling && this.settings.scaling) {
       const maximum = this.settings.maxGameServers;
       this.settings.scaling = { ...this.settings.scaling, minimum: Math.min(this.settings.scaling.minimum, maximum),
         spare: Math.min(this.settings.scaling.spare, maximum) };
     } else delete this.settings.scaling;
     this.apply(this.settings);
+  }
+
+  private ceiling(ports: RuntimeSettings['forwardedPorts']) {
+    return ports ? usablePorts(ports, this.defaults.scaling ? this.pool?.getCapacity() : undefined).length
+      : this.defaults.maxGameServers;
   }
 
   private report?: ReleaseStatus;
@@ -112,7 +112,7 @@ export class Infrastructure {
       }
       for (const key of keys) {
         const value = (requested as Record<string, unknown>)[key];
-        const max = key === 'maxGameServers' ? (ports?.length ?? this.defaults.maxGameServers) :
+        const max = key === 'maxGameServers' ? this.ceiling(ports) :
           key === 'lobbyIdleTimeoutMinutes' ? 1440 : 3600;
         if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 ||
             (value > max && (key === 'maxGameServers' || value !== this.defaults[key]))) return 400;
