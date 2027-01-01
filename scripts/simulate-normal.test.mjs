@@ -215,6 +215,13 @@ test('calibration keeps missing hits distinct from zero and checks both sides th
   assert.equal(dust.stalled300, 1);
   assert.equal(dust.firstGate, 90);
   assert.equal(dust.approach, 'outer');
+  const shared = routed.replace('--one-technical', '').replace('--outer', '--shared-centre')
+    .replace('x=1120 z=1200', 'x=2960 z=2960')
+    .replace('WR_FACTIONS PASS flea', 'WR_FACTIONS flea attack-route team=1 unit=6 t=84 x=2960 z=2960\nWR_FACTIONS PASS flea');
+  const pair = calibrationRows([shared, shared.replace('--shared-centre', '').replace('unit=6 t=84 x=2960 z=2960', 'unit=6 t=84 x=2160 z=2160')]);
+  assert.deepEqual(pair.filter(r => r.team).map(r => r.approach), ['shared-centre', 'standard']);
+  assert.equal(pair[1].reached, 1);
+  assert.throws(() => calibrationRows([shared.replace('unit=6 t=84 x=2960', 'unit=6 t=84 x=2160')]), /route telemetry/);
   assert.throws(() => calibrationRows([routed.replace('gate team=1 unit=5', 'gate team=1 unit=7')]), /route telemetry/);
   assert.throws(() => calibrationRows([routed, log]), /Mixed/);
   const short = lines.filter(l => !/ t=3(05|[1-6]\d) /.test(l)).join('\n')
@@ -231,6 +238,17 @@ test('calibration keeps missing hits distinct from zero and checks both sides th
   assert.throws(() => calibrationRows([log.replace('live=3', 'live=4')]), /snapshots/);
   assert.throws(() => calibrationRows([log.replace('PASS', 'FAIL')]), /Incomplete/);
   assert.throws(() => calibrationRows([log, log.replace('test-123', 'test-456')]), /Mixed/);
+});
+
+test('shared centre requires two attacking Technicals and persistent routes', () => {
+  const options = { home: 'cortex', away: 'dust', flea: true };
+  const args = ['--calibrated', '--routes', '--shared-centre'];
+  validateCalibration({ ...options, args });
+  for (const flag of ['--peace', '--one-technical', '--outer']) {
+    assert.throws(() => validateCalibration({ ...options, args: [...args, flag] }));
+  }
+  assert.throws(() => validateCalibration({ ...options, args: args.filter(a => a !== '--routes') }));
+  assert.throws(() => validateCalibration({ ...options, away: 'armada', args }));
 });
 
 test('outer approaches require a calibrated Dust attack with persistent routes', () => {

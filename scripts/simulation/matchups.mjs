@@ -33,5 +33,9 @@ export function validateCalibration({ home, away, flea, args }) {
   if (args.includes('--outer') && (!args.includes('--routes') || away !== 'dust' || args.includes('--peace'))) {
     throw new Error('Outer attack requires --routes with Dust attacking and combat enabled.');
   }
+  if (args.includes('--shared-centre') && (!args.includes('--routes') || away !== 'dust' ||
+      oneTechnical || args.includes('--outer') || args.includes('--peace'))) {
+    throw new Error('Shared centre requires two attacking Technicals with --routes and no --outer.');
+  }
   return { calibrated, oneTechnical };
 }

@@ -219,7 +219,7 @@ function gadget:UnitDamaged(u,d,t,amount,emp,w,p,a,ad,at)
     if (n==teams[t].r.mex or n==teams[t].r.worker) and not s.econ then
         s.econ=true
         local _,_,_,wind=Spring.GetWind()
-        log("economy-hit team=%d f=%d target=%s",at,Spring.GetGameFrame(),n)
+        log("economy-hit team=%d f=%d target=%s attacker=%s",at,Spring.GetGameFrame(),n,ad and UnitDefs[ad].name or 'unknown')
     end
     if not s.hit then
         s.hit=Spring.GetGameFrame()
@@ -317,7 +317,10 @@ local function move(s,u,a,time)
     elseif not a.sent or a.target or not Spring.GetUnitCurrentCommand(u) then
         if not a.sent then
             local via=point(2560+a.lane*400,2560+a.lane*400)
-            if config.outer and a.scout then
+            if config.sharedCentre and a.scout then
+                -- Same first waypoint, then retain each Technical's own expansion objective.
+                via=point(2960,2960)
+            elseif config.outer and a.scout then
                 local offset=a.lane*1360
                 via=gate(2560+offset,2560+offset)
             end
