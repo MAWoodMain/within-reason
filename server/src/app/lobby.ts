@@ -47,6 +47,8 @@ export function createLobby({
     maxAgeMs: roomAccessMaxAgeMs,
   });
 
+  browserSessionStore.onChange = id => matchController.checkpointRoom?.(id);
+
   const setPreviewCache = (roomId: string, preview: ReplayPreviewData): void => {
     if (previewCache.has(roomId)) {
       previewCache.delete(roomId);

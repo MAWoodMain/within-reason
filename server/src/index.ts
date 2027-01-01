@@ -1,3 +1,4 @@
+import { measureLobby } from './app/performance.js';
 import { MapCache } from './orchestrator/mapCache.js';
 import { admission } from './strategy/service.js';
 import { accessList, monitorKey, publisher } from './monitor/access.js';
@@ -127,6 +128,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
 
   const app = createHttpApp(trustProxy, accounts, maintenance.middleware);
   const server = http.createServer(app);
+  const timing = measureLobby(app, matchController instanceof GameController ? matchController.writer : undefined);
+  server.once('close', timing.close);
   const wss = new WebSocketServer({ noServer: true });
   const maybeMulter = createReplayUpload(maxUploadBytes);
   const strategyPath = options.strategyDbPath ?? process.env.WITHIN_REASON_STRATEGY_DB_PATH ??
@@ -152,15 +155,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   server.once('close', () => resilience?.close());
   if (matchController instanceof GameController) {
     matchController.attach({ ...lobby, accounts, mutatorService, matchArchiveService });
-    app.use('/api', (req, res, next) => {
-      if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-        res.once('finish', () => {
-          try { matchController.flushWaiting(); }
-          catch { console.warn('[Games] Waiting room checkpoint failed'); }
-        });
-      }
-      next();
-    });
   }
   const strategies = new StrategyStore(strategyPath);
   const background = {
@@ -342,6 +336,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     presetStore,
     resilience,
     workerPool: matchController instanceof GameController ? matchController : undefined,
+    performance: timing.snapshot,
     workers: matchController instanceof GameController ? () => matchController.workers() : undefined,
     infrastructure,
     replayAnalysis, mapCache,

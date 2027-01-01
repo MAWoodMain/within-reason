@@ -204,6 +204,16 @@ export class InfrastructurePanel {
         buildStatCard('Host load · 1 min', s.loadAvg1m.toFixed(2) + ' · ' + s.cpuCount + ' cores'),
         buildStatCard('Host memory free', formatBytes(s.freeMemBytes) + ' / ' + formatBytes(s.totalMemBytes)),
         buildStatCard('Lobby memory', formatBytes(s.processRssBytes)));
+      if (data.performance) {
+        const { apiMs, eventLoopDelayMs, gameWrites } = data.performance;
+        for (const [label, timing] of [['API', apiMs], ['Event loop delay', eventLoopDelayMs]] as const) {
+          this.stats.append(buildStatCard(label + ' · p95 / max (' + timing.samples + ' samples)',
+            timing.samples ? timing.p95 + ' / ' + timing.max + ' ms' : 'Collecting…'));
+        }
+        if (gameWrites) this.stats.append(
+          buildStatCard('Game saves · pending / failed since startup', gameWrites.pending + ' / ' + gameWrites.failures),
+          buildStatCard('Database busy · retries / timeouts since startup', gameWrites.busyRetries + ' / ' + gameWrites.busyErrors));
+      }
       this.state.textContent = (c.inUse > settings.maxGameServers ? 'Draining · New games wait until usage falls below the limit. ' : '') +
         'UDP ' + c.basePort + '–' + c.maxPort + ' · Host ceiling ' + defaults.maxGameServers + ' · Refreshes every 10 seconds';
       this.renderReleases(data.releases);

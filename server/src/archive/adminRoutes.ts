@@ -82,6 +82,7 @@ export interface AdminRoutesDeps {
   mapCache?: MapCache;
   metrics?: import('../metrics/userMetricsService.js').UserMetricsService;
   workerPool?: Pick<import('../games/controller.js').GameController, 'poolSnapshot' | 'fence' | 'directorGames' | 'direct'>;
+  performance?: () => import('@within-reason/shared').InfrastructureStatus['performance'];
   workers?: () => import('@within-reason/shared').InfrastructureStatus['workers'];
   resilience?: import('../orchestrator/resilience.js').Resilience;
   infrastructure: import('../orchestrator/infrastructure.js').Infrastructure;
@@ -951,6 +952,7 @@ export function registerAdminRoutes(app: Express, deps: AdminRoutesDeps): void {
     replayBufferBytes: roomManager.getReplayMemoryBytes(),
   });
   const infrastructureStatus = () => ({
+    performance: deps.performance?.(),
     workers: deps.workers?.(),
     releases: deps.infrastructure.releaseStatus(),
     ...deps.infrastructure.snapshot(), system: systemStats(), capacity: serverPool.getCapacity(),

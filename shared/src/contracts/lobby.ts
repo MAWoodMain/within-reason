@@ -310,7 +310,20 @@ export interface ReleaseStatus {
   pending?: ReleaseAction;
 }
 
+interface TimingSummary {
+  samples: number;
+  p50: number;
+  p95: number;
+  p99: number;
+  max: number;
+}
+
 export interface InfrastructureStatus {
+  performance?: {
+    apiMs: TimingSummary;
+    eventLoopDelayMs: TimingSummary;
+    gameWrites?: { pending: number; busyRetries: number; busyErrors: number; failures: number };
+  };
   releases?: ReleaseStatus;
   workers?: { port: number; online: boolean; compatible: boolean; build: string; phase: string }[];
   revision: number;

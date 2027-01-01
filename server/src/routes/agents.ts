@@ -133,6 +133,7 @@ export function registerAgentRoutes(app: express.Express, admin: express.Router,
     const { revision, settings } = infra.snapshot();
     const report = infra.releaseStatus();
     res.json({ revision, maximum: settings.maxGameServers, scaling: settings.scaling,
+      performance: deps.performance?.(),
       capacity: deps.serverPool.getCapacity(), workers: deps.workers?.(),
       services: report?.services, heartbeat: report?.heartbeat, target: report?.pool?.target });
   });

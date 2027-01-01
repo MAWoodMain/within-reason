@@ -50,6 +50,7 @@ export class Accounts {
   constructor(private options: AccountOptions, private now: () => number) {
     if (options.file !== ':memory:') mkdirSync(dirname(options.file), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(options.file);
+    this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     if (options.file !== ':memory:') chmodSync(options.file, 0o600);
     this.db.exec(`
       PRAGMA foreign_keys = ON;

@@ -29,6 +29,7 @@ export class Resilience {
     private busy:()=>number) {
     if (dir) mkdirSync(dir,{recursive:true,mode:0o700});
     this.db = new DatabaseSync(dir ? dir+'/history.sqlite' : ':memory:');
+    this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     this.db.exec(`CREATE TABLE IF NOT EXISTS policy(id INTEGER PRIMARY KEY, data TEXT);
       CREATE TABLE IF NOT EXISTS samples(t INTEGER PRIMARY KEY, load INTEGER, memory INTEGER, rss INTEGER, games INTEGER);
       CREATE TABLE IF NOT EXISTS alerts(name TEXT PRIMARY KEY, since INTEGER, ack INTEGER)`);

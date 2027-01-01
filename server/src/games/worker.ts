@@ -24,6 +24,7 @@ export function runWorker(directory: string, first: number, count: number,
   let busy = false;
   let dirty = false;
   let lastSeen = 0;
+  let lastSample = 0;
   let draining = false;
   const publish = () => {
     if (!current) return;
@@ -77,9 +78,13 @@ export function runWorker(directory: string, first: number, count: number,
   }
 
   async function tick() {
-    if (Date.now() - lastSeen >= 2000) {
-      lastSeen = Date.now();
-      db.prepare('INSERT OR REPLACE INTO workers VALUES(?,?,?)').run(port, draining ? 0 : lastSeen, buildId);
+    if (Date.now() - lastSeen >= 5000) {
+      const seen = Date.now();
+      db.prepare('INSERT OR REPLACE INTO workers VALUES(?,?,?)').run(port, draining ? 0 : seen, buildId);
+      lastSeen = seen;
+    }
+    if (Date.now() - lastSample >= 2000) {
+      lastSample = Date.now();
       const sample = current?.controller.readDirector?.(current.room);
       if (sample && current && sample !== current.progress.director?.at(-1)) {
         const history = current.progress.director ??= [];

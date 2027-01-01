@@ -125,6 +125,7 @@ export class StrategyStore {
   constructor(file: string) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(file);
+    this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     try {
       if (file !== ':memory:') chmodSync(file, 0o600);
       this.db.exec(schema + densitySchema);

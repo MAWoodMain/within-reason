@@ -21,6 +21,7 @@ export interface BrowserSessionStoreOptions {
  * (default 24 hours from authentication) that is never extended by reads.
  */
 export class BrowserSessionStore {
+  onChange?: (roomId: string) => void;
   private readonly now: () => number;
   private readonly maxAgeMs: number;
   private readonly sessions = new Map<string, Map<string, StoredRoomMembership>>();
@@ -86,6 +87,7 @@ export class BrowserSessionStore {
       this.sessions.set(sessionId, rooms);
     }
     rooms.set(roomId, membership);
+    this.onChange?.(roomId);
     return { ...membership };
   }
 
@@ -142,7 +144,7 @@ export class BrowserSessionStore {
     if (!rooms) {
       return;
     }
-    rooms.delete(roomId);
+    if (rooms.delete(roomId)) this.onChange?.(roomId);
     if (rooms.size === 0) {
       this.sessions.delete(sessionId);
     }
@@ -156,6 +158,7 @@ export class BrowserSessionStore {
       const membership = rooms.get(roomId);
       if (membership && membership.memberId === memberId) {
         rooms.delete(roomId);
+        this.onChange?.(roomId);
         if (rooms.size === 0) {
           this.sessions.delete(sessionId);
         }

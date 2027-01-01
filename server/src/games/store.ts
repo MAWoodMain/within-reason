@@ -32,6 +32,8 @@ export function openGames(directory: string) {
   const db = new DatabaseSync(path.join(directory, 'games.sqlite'));
   db.exec(`
     PRAGMA busy_timeout=5000;
+    PRAGMA journal_mode=WAL;
+    PRAGMA synchronous=FULL;
     PRAGMA foreign_keys=ON;
     PRAGMA secure_delete=ON;
     CREATE TABLE IF NOT EXISTS waiting(room TEXT PRIMARY KEY, checkpoint BLOB NOT NULL, media BLOB);

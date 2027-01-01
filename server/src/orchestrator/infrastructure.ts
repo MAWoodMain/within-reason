@@ -22,6 +22,7 @@ export class Infrastructure {
   ) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
+    this.db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL');
     // The latest audit entry is also the durable configuration. One insert
     // commits both, before the synchronous, non-throwing admission update.
     this.db.exec(`CREATE TABLE IF NOT EXISTS changes (

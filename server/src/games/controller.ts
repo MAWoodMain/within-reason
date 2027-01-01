@@ -1,3 +1,4 @@
+import { GameWriter, type Save } from './io.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import { availableActions, type DirectorGame, type DirectorRequest, campaignForMode, isMatchStatusActive } from '@within-reason/shared';
 import type { MatchController, MatchControllerContext, MatchRuntimeInfo } from '../app/contracts.js';
@@ -36,6 +37,12 @@ function checkpoint(lobby: Lobby, id: string) {
 
 export class GameController implements MatchController {
   private readonly db;
+  readonly writer: GameWriter;
+  private readonly dirty = new Set<string>();
+  private readonly removed = new Set<string>();
+  private readonly launching = new Map<string, Promise<void>>();
+  private saving?: Promise<void>;
+  private wake?: NodeJS.Timeout;
   private readonly lobbyLock;
   private lobby!: Lobby;
   private readonly active = new Map<string, Active>();
@@ -50,6 +57,8 @@ export class GameController implements MatchController {
     // Zero is outside the valid UDP range. Fence a second lobby before it
     // could take ownership of the same rooms or consume completion results.
     this.lobbyLock = lockSlot(directory, 0, 1).lock;
+    this.db.exec('PRAGMA busy_timeout=50');
+    this.writer = new GameWriter(directory);
   }
 
   attach(lobby: Lobby) {
@@ -115,40 +124,89 @@ export class GameController implements MatchController {
     });
     const saved = serialize(checkpoint(this.lobby, ctx.roomId));
     const started = Date.now();
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this.db.prepare('DELETE FROM waiting WHERE room=?').run(ctx.roomId);
-      this.db.prepare(`INSERT INTO games(attempt,room,port,started,phase,progress,build)
-        VALUES(?,?,?,?,'queued',?,?)`).run(ctx.attemptId, ctx.roomId, ctx.hostPort, started, serialize({}), buildId);
-      this.db.prepare('INSERT INTO launches VALUES(?,?)').run(ctx.attemptId, launch);
-      this.db.prepare('INSERT INTO snapshots VALUES(?,?)').run(ctx.attemptId, saved);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      this.db.exec('ROLLBACK');
-      throw error;
-    }
-    this.waiting.delete(ctx.roomId);
-    this.track(ctx, started, saved);
+    const launchTask = this.writer.submit({ op: 'launch', room: ctx.roomId, attempt: ctx.attemptId,
+      port: ctx.hostPort, started, launch, saved }).then(() => {
+      this.waiting.delete(ctx.roomId);
+      this.track(ctx, started, saved);
+    });
+    this.launching.set(ctx.roomId, launchTask);
+    try { await launchTask; }
+    finally { this.launching.delete(ctx.roomId); }
   }
 
   checkpointRoom(id: string) {
-    const job = this.active.get(id);
     if (this.closing || !this.lobby || !this.lobby.roomManager.hasRoom(id)) return;
-    if (job) this.save(id, job);
-    else this.saveWaiting(id);
+    this.dirty.add(id);
+    this.schedule();
+  }
+
+  private schedule(ms = 35) {
+    if (this.closing || this.saving || this.wake) return;
+    this.wake = setTimeout(() => {
+      this.wake = undefined;
+      this.saving = this.persist().finally(() => {
+        this.saving = undefined;
+        if (this.dirty.size || this.removed.size) this.schedule(150);
+      });
+    }, ms).unref();
+  }
+
+  private async persist() {
+    const ids = [...this.dirty];
+    const deleted = [...this.removed];
+    this.dirty.clear();
+    this.removed.clear();
+    const changes: Save[] = deleted.map(remove => ({ remove }));
+    const committed: (() => void)[] = [];
+    try {
+      for (const id of ids) {
+        if (!this.lobby.roomManager.hasRoom(id) || this.lobby.closingRooms.has(id)) continue;
+        if (this.launching.has(id)) { this.dirty.add(id); continue; }
+        const job = this.active.get(id);
+        if (job) {
+          const bytes = serialize(checkpoint(this.lobby, id));
+          if (bytes.equals(job.checkpoint)) continue;
+          changes.push({ attempt: job.attempt, bytes });
+          committed.push(() => { job.checkpoint = bytes; });
+        } else if (this.recoverWaiting) {
+          const room = this.lobby.roomManager.checkpoint(id);
+          if (room.activeMatchAttemptId || isMatchStatusActive(room.matchStatus)) continue;
+          const bytes = serialize(checkpoint(this.lobby, id));
+          const previous = this.waiting.get(id);
+          const demo = room.demoBuffer;
+          if (!previous || demo !== previous.demo) {
+            changes.push({ room: id, bytes, media: demo ? serialize({ demoBuffer: demo, parsedReplay: room.parsedReplay }) : null });
+          } else if (!bytes.equals(previous.bytes)) changes.push({ room: id, bytes });
+          else continue;
+          committed.push(() => {
+            if (this.recoverWaiting && !this.removed.has(id)) this.waiting.set(id, { bytes, demo });
+          });
+        }
+      }
+      if (changes.length) await this.writer.submit({ op: 'save', changes });
+      for (const update of committed) update();
+    } catch {
+      for (const id of ids) this.dirty.add(id);
+      for (const id of deleted) this.removed.add(id);
+      console.warn('[Games] Retrying room checkpoints');
+    }
   }
 
   setPersistence(enabled: boolean) {
     this.recoverWaiting = enabled;
     if (!enabled) {
-      this.db.exec('DELETE FROM waiting');
+      if (this.saving) {
+        void this.writer.submit({ op: 'clear' }).catch(() => console.warn('[Games] Persistence clear failed'));
+      } else this.db.exec('DELETE FROM waiting');
       this.waiting.clear();
     } else if (this.lobby) this.flushWaiting();
   }
 
   forgetRoom(id: string) {
     if (this.closing) return;
-    this.db.prepare('DELETE FROM waiting WHERE room=?').run(id);
+    this.dirty.delete(id);
+    this.removed.add(id);
+    this.schedule();
     this.waiting.delete(id);
   }
 
@@ -175,7 +233,9 @@ export class GameController implements MatchController {
 
   prepareHandoff() {
     if (this.closing || this.active.size !== this.lobby.serverPool.getCapacity().inUse) return false;
+    if (this.saving || this.writer.depth || this.removed.size) return false;
     this.flushWaiting();
+    for (const [id, job] of this.active) this.save(id, job);
     return this.lobby.roomManager.listRoomIds().every(id => {
       if (this.active.has(id)) return isMatchStatusActive(this.lobby.roomManager.getRoomState(id).matchStatus);
       return this.waiting.has(id) && !this.lobby.roomManager.checkpoint(id).activeMatchAttemptId;
@@ -256,13 +316,11 @@ export class GameController implements MatchController {
     // Only unclaimed starts can expire without a worker confirming cleanup.
     if (job.runtime.startedAt < Date.now() - 15000) {
       const queued = this.db.prepare("SELECT 1 FROM games WHERE attempt=? AND phase='queued'").get(job.attempt);
-      if (queued) this.db.prepare(`UPDATE games SET phase='finished',revision=revision+1,progress=?
-        WHERE attempt=? AND phase='queued' AND NOT EXISTS (
-          SELECT 1 FROM workers WHERE workers.port=games.port AND workers.build=games.build AND seen>?
-        )`).run(serialize({ status: ['ERROR', 'Game worker unavailable'] }), job.attempt, Date.now() - 15000);
+      if (queued) await this.writer.submit({ op: 'expire', attempt: job.attempt });
     }
-    const row = this.db.prepare('SELECT phase,progress,revision FROM games WHERE attempt=?').get(job.attempt)!;
-    if (row.revision === job.revision) return;
+    const row = this.db.prepare('SELECT phase,progress,revision FROM games WHERE attempt=? AND revision<>?')
+      .get(job.attempt, job.revision);
+    if (!row) return;
     const progress = unpack<Progress>(row.progress);
     const { callbacks, credit } = job;
     job.runtime.processCount = progress.processes ?? 0;
@@ -283,27 +341,24 @@ export class GameController implements MatchController {
       callbacks.emitStatus(...args);
     } else if (progress.telemetry) callbacks.emitTelemetry(progress.telemetry);
     if (row.phase === 'finished') {
-      this.db.prepare('DELETE FROM games WHERE attempt=?').run(job.attempt);
+      await this.writer.submit({ op: 'finish', attempt: job.attempt });
       this.active.delete(id);
       callbacks.onCleanupComplete(job.attempt);
-      if (this.lobby.roomManager.hasRoom(id)) this.saveWaiting(id);
+      this.checkpointRoom(id);
     }
     job.revision = Number(row.revision);
   }
 
   private async command(id: string, request: Command) {
+    if (this.launching.has(id)) await this.launching.get(id);
     const job = this.active.get(id);
     if (!job) {
       if (request.op === 'stop') return;
       throw new Error('No game worker assigned');
     }
     if (this.closing) throw new Error('Lobby shutting down');
-    if (request.op === 'stop') {
-      this.db.prepare(`UPDATE games SET phase='finished',revision=revision+1,progress=?
-        WHERE attempt=? AND phase='queued'`).run(serialize({ status: ['STOPPED', 'Start cancelled'] }), job.attempt);
-    }
-    const { lastInsertRowid } = this.db.prepare('INSERT INTO commands(attempt,request) VALUES(?,?)')
-      .run(job.attempt, serialize(request));
+    const lastInsertRowid = await this.writer.submit({ op: 'command', attempt: job.attempt,
+      stop: request.op === 'stop', request: serialize(request) });
     const deadline = Date.now() + 30000;
     while (!this.closing && Date.now() < deadline) {
       await delay(100);
@@ -315,11 +370,11 @@ export class GameController implements MatchController {
       const row = this.db.prepare('SELECT result FROM commands WHERE id=?').get(lastInsertRowid);
       if (row?.result === 'failed') break;
       if (row?.result === 'ok' && request.op !== 'stop') {
-        this.db.prepare('DELETE FROM commands WHERE id=?').run(lastInsertRowid);
+        await this.writer.submit({ op: 'ack', id: lastInsertRowid });
         return;
       }
     }
-    if (!this.closing) this.db.prepare('DELETE FROM commands WHERE id=?').run(lastInsertRowid);
+    if (!this.closing) await this.writer.submit({ op: 'ack', id: lastInsertRowid });
     throw new Error('Game worker did not confirm the command');
   }
 
@@ -349,10 +404,15 @@ export class GameController implements MatchController {
 
   async detach() {
     if (this.closing) return;
+    this.closing = true;
+    clearTimeout(this.wake);
+    clearInterval(this.timer);
+    await Promise.allSettled([this.pending, this.saving, ...this.launching.values()]);
+    await this.writer.submit({ op: 'close' });
+    for (const id of this.removed) this.db.prepare('DELETE FROM waiting WHERE room=?').run(id);
+    this.closing = false;
     this.flushWaiting();
     this.closing = true;
-    clearInterval(this.timer);
-    await this.pending;
     for (const [id, job] of this.active) this.save(id, job);
     this.lobby.serverPool.useWorkers(() => new Set());
     this.db.close();
