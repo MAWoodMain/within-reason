@@ -42,6 +42,11 @@ attacks. The [Flea transfer](../docs/DEATH_VALLEY_FLEAS.md) adds --shared-centre
 mirrored Dust matrices. [ravaged-routes.mjs](simulation/ravaged-routes.mjs) summarizes
 observed midline crossings in the private replay evidence.
 
+For the [Death Valley trials](../docs/DEATH_VALLEY_TRIALS.md), use
+[death-valley.mjs](simulation/death-valley.mjs) to run the primary matrix or its
+separate follow-up. [valley-pairs.mjs](simulation/valley-pairs.mjs) requires
+both orientations and checks defender costs before comparing patrols with guards.
+
 See [diagnostics](../docs/MONITOR.md) for wr monitor, logs and incidents.
 
 Use [automation](../docs/AUTOMATION.md) for wr mcp, diagnose, approvals and recovery controls.

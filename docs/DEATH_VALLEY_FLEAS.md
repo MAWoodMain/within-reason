@@ -18,6 +18,10 @@ From the north, Armada (47.0) issued both Fleas move orders through the same cen
 
 In the shared approach game Cortex completed two extractors, four wind turbines and the lab at 59.7 seconds. A construction bot at 78 seconds and Grunts at 87 and 97 preceded the third extractor at 103. Cortex saw the first Flea at 103.8 seconds. The first Grunt covered the centre while the second moved back along the western side and intercepted that Flea. Five extractors survived at three minutes. This is a candidate defence. The earlier lab, different force positions and reversed starts confound the route comparison. LOS does not establish human attention.
 
+## Tests on the original map
+
+The [Death Valley trials](DEATH_VALLEY_TRIALS.md) follow up all four questions below with mirrored Recoil games. The earlier transfer experiment used Ravaged.
+
 ## Transfer to Dust Column
 
 A Technical is a more expensive wheeled substitute. The [existing Ravaged harness](EXPANSION_ROUTES.md) tests the approach to contact. It does not reproduce Death Valley terrain, human micro or either complete build order. The two-Technical Dust queue, persistent Worker expansion, Cortex controller, legal construction, LOS targeting and final objectives stay fixed. The two vehicles leave separately. Sharing a waypoint does not require waiting for each other.
@@ -39,9 +43,9 @@ The shared approach differed from standard by at most 3.2 seconds in each pair. 
 ### Using the observations
 
 - **Execution tested.** Keep the standard split as a baseline and use the shared crossing to probe early force preservation. Use the outer split to stress exposure of Dust Workers. A hit by a later Scorpion would not demonstrate Technical delivery.
-- **Resistance proposed.** Give stock Armada the observed two-Flea, two-constructor queue against Dust and a stock control. Compare the rear raid with a shared approach and a hold. Measure first sight, time until economic damage, losses and income recovery. Verify both routes on the actual map before attributing a defended raid to faction strength.
-- **Adaptation proposed.** Compare a fixed route with redirection of the second scout after a visible interception. Log prior orders, new orders and contacts. Include runs without a cue and charge real production costs. The human data do not establish a deliberate reaction.
-- **Counterplay proposed.** Compare a forward light-unit screen with a home guard at matched cost. Check both approaches and both starts on unseen seeds. The two-extractor Cortex opening also costs early income, so measure it separately from the patrol policy.
+- **Resistance question.** Give stock Armada the observed two-Flea, two-constructor queue against Dust and a stock control. Compare the rear raid with a shared approach and a hold. Measure first sight, time until economic damage, losses and income recovery. Verify both routes on the actual map before attributing a defended raid to faction strength.
+- **Adaptation question.** Compare a fixed route with redirection of the second scout after a visible interception. Log prior orders, new orders and contacts. Include runs without a cue and charge real production costs. The human data do not establish a deliberate reaction.
+- **Counterplay question.** Compare a forward light-unit screen with a home guard at matched cost. Check both approaches and both starts on unseen seeds. The two-extractor Cortex opening also costs early income, so measure it separately from the patrol policy.
 
 ### Reproduce the route transfer
 
