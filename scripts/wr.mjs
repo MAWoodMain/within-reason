@@ -31,6 +31,9 @@ const help = `Within Reason CLI · v1
   wr automation resume --revision N | automation rule KEY on|off --revision N
   wr approvals | approvals approve|deny ID --revision N
   wr remediation plan|execute ID | remediation request backup|lobby
+  wr backups status | list | create | verify ID | test ID | restore ID
+  wr backups policy --revision N --quarters N --hours N --days N --weeks N --months N
+  Restore writes a private, isolated copy only. No running service is changed.
   wr map-cache status | list | enable | disable | refresh
   wr map-cache verify|download FILE
   wr map-cache unused|clear [--confirm PREVIEW_TOKEN]
@@ -134,6 +137,22 @@ async function main() {
   const propose = (operation,fields={})=>control({action:'request',operation,...fields});
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
+  if (cmd==='backups') {
+    const action=args.shift()??'status';
+    if (action==='policy') {
+      const revision=flag('--revision',true);
+      const policy=Object.fromEntries(['quarters','hours','days','weeks','months'].map(k=>[k,flag('--'+k,true)]));
+      if(args.length || !integer(revision) || !Object.values(policy).every(integer))throw Error(help);
+      return monitor('backups',{revision:Number(revision),action,
+        policy:Object.fromEntries(Object.entries(policy).map(([k,v])=>[k,Number(v)]))});
+    }
+    const {points,...status}=await monitor('backups');
+    if(!args.length && action==='status')return {...status,count:points.length,newest:points[0]};
+    if(!args.length && action==='list')return points;
+    if(action==='create'&&!args.length || ['verify','test','restore'].includes(action)&&args.length===1&&integer(args[0]))
+      return monitor('backups',{action,revision:status.revision,...(args.length&&{id:Number(args[0])})});
+    throw Error(help);
+  }
   if (cmd==='map-cache') {
     const confirm = flag('--confirm',true);
     const [action='status',file] = args;
@@ -363,6 +382,14 @@ async function serveMcp(send,monitor,control,propose) {
   }
   tool('health','Read service health, worker capacity and reservations',{},()=>send('status'));
   tool('monitor','Read independent resource trends and service health',{},()=>monitor('status'));
+  tool('backups','List private recovery point metadata, health and retention',{},()=>monitor('backups'),'events.read');
+  for (const action of ['create','verify','test','restore','policy']) {
+    const fields=action==='policy'?{quarters:number,hours:number,days:number,weeks:number,months:number}:
+      action==='create'?{}:{id:number};
+    tool('backup_'+action,action==='restore'?'Restore a private isolated copy without touching live data':
+      'Queue backup '+action+' using the current status revision',{revision:number,...fields},
+      ({revision,...args})=>monitor('backups',{revision,action,...(action==='policy'?{policy:args}:args)}),'monitor.manage',true);
+  }
   tool('development_feedback','Read private issues and release comparisons',{},()=>monitor('feedback'));
   tool('development_issue','Review evidence and the proposed public text',{id:number},a=>monitor('feedback/'+a.id));
   tool('notifications','Read operations events after a saved cursor',{after:number},a=>monitor('notifications?after='+a.after));

@@ -1,3 +1,4 @@
+import { BackupPanel } from '../features/admin/BackupPanel.js';
 import { MapCachePanel } from '../features/admin/MapCachePanel.js';
 import { DirectorPanel } from '../features/admin/DirectorPanel.js';
 import { FeedbackPanel } from '../features/admin/FeedbackPanel.js';
@@ -84,7 +85,7 @@ export class AdminPortal {
 
   private versionPanel?: HTMLElement;
   private accountsEnabled = false;
-  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | MapCachePanel | InfrastructurePanel | ResiliencePanel | Agents | Diagnostics | AutomationPanel | NotificationPanel | FeedbackPanel | DirectorPanel;
+  private metricsView?: AdminMetrics | AccountAdmin | PrivacyAdmin | ReplayAnalysis | BackupPanel | MapCachePanel | InfrastructurePanel | ResiliencePanel | Agents | Diagnostics | AutomationPanel | NotificationPanel | FeedbackPanel | DirectorPanel;
   private tab = 'matches';
 
   private record(tab: string, item = '', replace = false) {
@@ -119,11 +120,14 @@ export class AdminPortal {
     this.detail.reset();
     this.archive.pendingDeleteMatchId = null;
     this.tab = tab;
-    if (this.metricsView instanceof MapCachePanel || this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel || this.metricsView instanceof DirectorPanel) this.metricsView.destroy();
+    if (this.metricsView instanceof BackupPanel || this.metricsView instanceof MapCachePanel || this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel || this.metricsView instanceof DirectorPanel) this.metricsView.destroy();
     this.metricsView = undefined;
     if (tab === 'infrastructure' || tab === 'releases') {
       this.live.clearLiveRoomsTimer();
       this.metricsView = new InfrastructurePanel(() => this.expireSession(), tab);
+    } else if (tab==='recovery') {
+      this.live.clearLiveRoomsTimer();
+      this.metricsView=new BackupPanel();
     } else if (tab==='map-cache') {
       this.live.clearLiveRoomsTimer();
       this.metricsView=new MapCachePanel(() => this.expireSession());
@@ -285,7 +289,7 @@ export class AdminPortal {
     this.live.reset();
     this.detail.reset();
     this.archive.reset();
-    if (this.metricsView instanceof MapCachePanel || this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel || this.metricsView instanceof DirectorPanel) this.metricsView.destroy();
+    if (this.metricsView instanceof BackupPanel || this.metricsView instanceof MapCachePanel || this.metricsView instanceof ReplayAnalysis || this.metricsView instanceof InfrastructurePanel || this.metricsView instanceof ResiliencePanel || this.metricsView instanceof Diagnostics || this.metricsView instanceof AutomationPanel || this.metricsView instanceof NotificationPanel || this.metricsView instanceof FeedbackPanel || this.metricsView instanceof DirectorPanel) this.metricsView.destroy();
     this.metricsView = undefined;
     this.tab = 'matches';
     this.storageStats = null;

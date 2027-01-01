@@ -56,13 +56,14 @@ export class MonitorStore {
       return 200;
     });
   }
-  record(s: MonitorSample) {
+  record(s: MonitorSample, backupIssue?: string) {
     if (this.last && s.at <= this.last.at) return;
     this.transaction(() => {
       const { at, app } = s;
       const prev = this.last;
       const conditions = new Map<string, [string,string]>();
       const issue = (service: string, reason: string) => conditions.set(service+'/'+reason,[service,reason]);
+      if (backupIssue) issue('backup',backupIssue);
       for (const key of ['disk','cpu','memory'] as const) if ((s[key] ?? 0) >= this.policy[key]) issue('host',key+' above threshold');
       for (const key of ['lobby','frontend','collector'] as const) {
         if (!s[key]) issue(key,'Probe unavailable');

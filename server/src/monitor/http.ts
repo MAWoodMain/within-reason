@@ -1,3 +1,4 @@
+import type { BackupControl } from '../recovery/control.js';
 import type { Feedback } from './feedback.js';
 import type { Notifications } from './notifications.js';
 import { Automation, diagnose } from './automation.js';
@@ -34,7 +35,7 @@ export async function resolveGrant(req: Request) {
   return { ...grant, offline:false };
 }
 
-export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation, notifications?:Notifications, feedback?:Feedback) {
+export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?:Automation, notifications?:Notifications, feedback?:Feedback, backups?:BackupControl) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({limit:'4kb'}));
@@ -61,6 +62,19 @@ export function monitorApp(store: MonitorStore, auth = resolveGrant, automation?
     res.locals.writable = writable;
     res.locals.offline = grant.offline;
     next();
+  });
+  api.get('/backups', (_req,res)=>{
+    if (!backups) return res.sendStatus(503);
+    try { res.json({...backups.read(), writable:res.locals.writable}); }
+    catch { res.sendStatus(503); }
+  });
+  api.post('/backups',(req,res)=>{
+    if (!backups) return res.sendStatus(503);
+    if (!res.locals.grant.scopes.includes('events.read')) return res.sendStatus(403);
+    try {
+      const code=backups.submit(req.body,res.locals.actor);
+      res.status(code).json({queued:code===202});
+    } catch {res.sendStatus(503);}
   });
   api.get('/feedback',(req,res)=>{
     if(!feedback)return res.sendStatus(503);
