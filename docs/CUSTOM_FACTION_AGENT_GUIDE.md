@@ -154,6 +154,7 @@ npm run verify:factions -- --picker
 npm run verify:factions -- --multiple
 npm run verify:factions -- --union
 npm run verify:factions -- --union --picker
+npm run verify:factions -- --union --models
 ```
 
 The first three faction checks exercise Dust Column on Full Metal Plate 1.7 with local BAR, Recoil and stable BARb. The picker test sends the selection message. The multiple test launches two isolated clients over loopback, adds a temporary self-contained commander to the process registry and runs a five-side game with three stock opponents. It checks both labels and sends picker clicks through the real widget using simulated drawing calls. Inspect the rendered client separately for spacing. The temporary faction never enters player matches.
@@ -162,7 +163,7 @@ For your new side, extend [the harness](../scripts/verify-factions.mjs) and its 
 
 Extend [mutator tests](../server/tests/mutatorService.factions.test.ts) for private versus shared content and [room tests](../server/tests/customRoomApi.factions.test.ts) for Quick Start settings and launch. Cover independent toggles, delayed updates and in-game selection in [custom lobby tests](../web/tests/customLobby.test.ts) and [faction tests](../web/tests/extraFactions.test.ts). Test no extras, each alone and all together. Check stock build menus stay clean. Add a [player changelog entry](../AGENTS.md#updating-the-player-changelog-changelogmd) and share early multi-angle previews for feedback. Keep balance claims separate from smoke tests with boosted resources.
 
-The Union checks start in isolation, once from the full script side and once by switching from Cortex. They time a six-unit run, switch products, train a Tow Truck and build Cold Reception at the advanced factory. For longer trials, see [commander matches](UNION_CAMPAIGN.md), [arena results](UNION_ARENA.md) and [specialist matchups](UNION_SPECIAL.md).
+The Union checks start in isolation, once from the full script side and once by switching from Cortex. They time a six-unit run, switch products, train a Tow Truck and build Cold Reception at the advanced factory. The models check spawns every Union design on a flat map and orders the Laundry Basket to pick up and deliver a Hair Dryer. Use the sea trials to exercise naval movement. For longer trials, see [commander matches](UNION_CAMPAIGN.md), [arena results](UNION_ARENA.md) and [specialist matchups](UNION_SPECIAL.md).
 
 ## Pelagic Assembly checks
 

@@ -202,7 +202,7 @@ A faster line still consumes the same total metal and energy per unit. Watch inc
 | The Dishwasher | Sink Works | Use twin pressure cannons against ships and depth charges against submarines. |
 | The Industrial Blender | Test Kitchen | Close to blade range. Approach from cover or pin targets with coolant. |
 
-The [Field guide](FIELD_GUIDE.md) shows all 108 designs, their builders and costs. You can rotate [40 original models](../mutators/units/zzz_union_foreman/source/README.md) and play their selection sounds. Try the Doorbell, Scrap Magnet and Kettle, or compare all nine factories. The other 68 designs use Armada equipment with Union names and private build menus.
+The [Field guide](FIELD_GUIDE.md) shows all 108 designs, their builders and costs. You can rotate [every Union model](../mutators/units/zzz_union_foreman/source/README.md) and play its selection sound. Try the Doorbell, Scrap Magnet and Kettle, or compare the guns and torpedo tubes on Deep Clean. The [Laundry Basket](../mutators/units/zzz_union_foreman/source/union-10.jpg) can carry a Hair Dryer across the battlefield.
 
 ## Playtest notes
 
