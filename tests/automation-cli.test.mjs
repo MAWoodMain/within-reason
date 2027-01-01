@@ -20,7 +20,7 @@ test('CLI deploy queues a proposal and MCP checks grants on each tool request',a
     if (req.url==='/api/v1/monitor/backups') return res.end(JSON.stringify(body?{queued:true}:{revision:3,points:[{id:1720000000000}]}));
     if (req.url==='/api/v1/agents/map-cache') return res.end(JSON.stringify({maps:[{file:'map.sd7'}]}));
     if (req.url==='/api/v1/agents/me') return res.end(JSON.stringify({agent:{scopes:scale?['workers.scale']:[]}}));
-    res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request']}));
+    res.end(JSON.stringify(body?{queued:true}:{rules:{mcp:enabled},scopes:['automation.request','releases.deploy','releases.rollback']}));
   }).listen(0,'127.0.0.1');
   t.after(()=>{server.close();rmSync(dir,{recursive:true});});
   await once(server,'listening');
@@ -73,13 +73,27 @@ echo https://github.com/MAWoodMain/within-reason/issues/123
   const sha='a'.repeat(40);
   await run(['deploy',sha,'--revision','7','--json']);
   assert.deepEqual(requests.pop(),['/api/v1/monitor/automation',{action:'request',operation:'deploy',revision:7,sha}]);
+  const note='Apply the lobby fix so players can reconnect after a restart.';
+  await run(['deploy',sha,'--revision','7','--note',note,'--json']);
+  assert.deepEqual(requests.pop(),['/api/v1/monitor/automation',{action:'request',operation:'deploy',revision:7,sha,note}]);
+  await run(['remediation','request','backup','--note',note,'--json']);
+  assert.deepEqual(requests.pop()[1],{action:'request',operation:'backup',note});
+  await assert.rejects(run(['rollback',sha,'--revision','8','--note','   ']));
   const input=['initialize','tools/list','tools/call','tools/call'].map((method,id)=>JSON.stringify({id,method,jsonrpc:'2.0',
-    params:{name:id===2?'scale':'request_maintenance',arguments:{action:'lobby'}}})).join('\n')+'\n';
+    params:{name:id===2?'scale':'request_maintenance',arguments:{action:'lobby',note}}})).join('\n')+'\n';
   const result=await run(['mcp'],input);
   assert.ok(result[1].result.tools.some(t=>t.name==='request_maintenance'));
   assert.equal(result[1].result.tools.some(t=>t.name==='scale'),false);
   assert.equal(result[2].error.code,-32602);
   assert.ok(result[3].result.content);
+  assert.equal(requests.at(-1)[1].note,note);
+  for (const tool of result[1].result.tools.filter(t=>t.name.startsWith('request_')))
+    assert.ok(tool.inputSchema.required.includes('note'));
+  const invoke=args=>run(['mcp'],input.split('\n')[0]+'\n'+JSON.stringify({id:1,method:'tools/call',jsonrpc:'2.0',
+    params:{name:'request_deploy',arguments:args}})+'\n');
+  assert.equal((await invoke({sha,revision:7}))[1].error.code,-32602);
+  await invoke({sha,revision:7,note});
+  assert.deepEqual(requests.pop()[1],{action:'request',operation:'deploy',revision:7,sha,note});
   assert.equal(requests.filter(([,body])=>body).length,1);
   scale=true;
   const granted=await run(['mcp'],input.split('\n').slice(0,2).join('\n'));

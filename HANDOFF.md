@@ -13,7 +13,7 @@ Keep feature details with their implementation guides. Update this index when a 
 - [Development feedback](docs/DEVELOPMENT_FEEDBACK.md) consumes operational notices and compares stable releases in the pinned monitor.
 - [Notifications](docs/NOTIFICATIONS.md) adds account subscriptions, independent delivery and scheduled reports.
 - [Independent diagnostics](docs/MONITOR.md) uses a pinned monitor and a fixed-service collector in the release controller.
-- [Agent operations](docs/AUTOMATION.md) adds independent emergency stop, bounded recovery and account-separated approvals.
+- [Agent operations](docs/AUTOMATION.md) adds independent emergency stop, bounded recovery and account-separated approvals. For requester notes, update the independently pinned monitor, frontend and installed wr MCP adapter together. Restart the adapter to refresh tool schemas.
 - [BAR usernames](README.md#bar-username) are optional, self-reported account settings. They are non-unique and confer no permissions or match ownership. The [public importer](server/src/bar/public.ts) caches a private, ID-pinned profile in the accounts database. Only the owner sees combined history. [Skill balancing](README.md#skill-balancing) reads cached ratings without making network calls during lobby commands.
 - [Account-linked agents](docs/AGENT_ACCESS.md) use scoped credentials checked against current account permissions.
 - [Monitoring and recovery](docs/RESILIENCE.md) adds admin policies, configuration snapshots and a prewarmed lobby handoff. Upgrade the separate release controller too.

@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { automationRules, type Activity, type AutomationState, type Operation, type Rules } from '@within-reason/shared';
+import { approvalNoteLimit, automationRules, type Activity, type AutomationState, type Operation, type Rules } from '@within-reason/shared';
 import type { Grant } from './access.js';
 import type { MonitorStore } from './store.js';
 
@@ -72,11 +72,14 @@ export class Automation {
     if (action==='request') {
       if (!['lobby','backup','deploy','rollback'].includes(operation)) return 400;
       if (!scopes.includes(permission(operation))) return 403;
+      const note=body.note;
+      if (note!==undefined && (typeof note!=='string' || !note.trim() || note.length>approvalNoteLimit ||
+          /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(note))) return 400;
       const release=operation==='deploy'||operation==='rollback';
       if (release && (typeof sha!=='string'||!/^[a-f0-9]{40}$/.test(sha)||!Number.isSafeInteger(revision))) return 400;
       if (next.proposals.some(p=>['pending','approved'].includes(p.state)&&p.action===operation)) return 409;
       next.proposals.unshift({id:next.revision+1,action:operation,actor,owner:principal,state:'pending',
-        expires:Date.now()+900000,...(release?{sha,revision}:{})});
+        expires:Date.now()+900000,...(note?{note:note.trim().replace(/\s+/gu,' ')}:{}),...(release?{sha,revision}:{})});
       next.proposals=next.proposals.slice(0,100);
       this.log(next,actor,'Request #'+(next.revision+1),operation+' pending');
       return 202;

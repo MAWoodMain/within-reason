@@ -62,3 +62,16 @@ it('compares builds and never proposes work against a missing incident',()=>{
     expect(diagnose(db,999)).toBeUndefined();
   }finally{db.close();}
 });
+
+it('stores the original requester note with the exact target through restart and approval',()=>{
+  const {auto,actor,reviewer,start}=fixture();
+  const request={action:'request',operation:'deploy',sha:'b'.repeat(40),revision:42};
+  for(const note of [null,42,{},'  ','a'.repeat(501),'bad\u0000text','bad\u202etext'])
+    expect(auto.change({...request,note},actor)).toBe(400);
+  expect(auto.view().revision).toBe(0);
+  expect(auto.change({...request,note:'  Fix reconnects.\n  Games continue.  '},actor)).toBe(202);
+  const restarted=start();
+  expect(restarted.change({action:'approve',id:1,revision:1,note:'replacement'},reviewer)).toBe(200);
+  expect(start().view().proposals[0]).toMatchObject({note:'Fix reconnects. Games continue.',
+    revision:42,sha:request.sha,state:'approved'});
+});

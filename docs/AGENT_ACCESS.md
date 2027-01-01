@@ -17,7 +17,7 @@ Use [independent diagnostics](MONITOR.md) with `wr monitor`, `wr logs` and `wr i
 - [Live director](LIVE_DIRECTOR.md) uses separate admin grants for wave observations and tuning. Use `wr director list` to inspect wave pressure. With director.manage, `voteeasy` and `votetough` share one operator vote per active adaptive wave. Pair again to add these permissions to an existing installation.
 - `wr rooms`, `wr presets` and, with explicit host approval, `wr presets create FILE.json`.
 - `wr status`, `wr workers`, `wr history`, `wr releases` and `wr matches td` for authorised operational and aggregate data.
-- `wr scale 1 --revision N` uses the revision returned by status. For optional release actions use `wr deploy SHA --revision N` or `wr rollback SHA --revision N` with the release revision.
+- `wr scale 1 --revision N` uses the revision returned by status. For optional release actions use `wr deploy SHA --revision N` or `wr rollback SHA --revision N` with the release revision. Add `--note "Explain the change and expected player impact"` to include [review context](AUTOMATION.md#approval-notes).
 - Add `--json` for compact output. Errors exit nonzero. The CLI never sends an existing session to a server supplied on the command line.
 
 ### Administration

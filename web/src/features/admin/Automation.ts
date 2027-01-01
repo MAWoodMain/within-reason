@@ -1,4 +1,4 @@
-import { automationRules, type AutomationState, type Rule } from '@within-reason/shared';
+import { approvalNoteLimit, automationRules, type AutomationState, type Rule } from '@within-reason/shared';
 import { el } from '../../dom.js';
 import { buildStatCard } from './summary.js';
 import './automation.css';
@@ -83,15 +83,24 @@ export class AutomationPanel {
           el('strong',{text:h.action}),hint(h.actor),el('span',{text:h.result}))),
         ...(s.history.length>this.limit?[button('Show more',()=>{this.limit+=30;this.render(s);})]:[])));
     } else if (this.tab==='approvals') {
-      this.body.append(panel('Request maintenance',hint('A different administrator must approve within 15 minutes. Review the target before approving.'),
-        row(button('Request verified backup',()=>change('request',{operation:'backup'}),blocked),
-          button('Request lobby restart',()=>change('request',{operation:'lobby'}),blocked))),
+      const note=el('textarea',{className:'input',attrs:{maxlength:String(approvalNoteLimit),rows:'2',
+        placeholder:'What should change, why, and how will it affect players?'}});
+      const request=(operation:'backup'|'lobby')=>change('request',{operation,note:note.value.trim()||undefined});
+      this.body.append(el('details',{className:'panel approval-request'},
+        el('summary',{text:'Request maintenance'}),el('div',{className:'ra-stack'},hint('A different administrator must approve within 15 minutes. Review the target before approving.'),
+        el('label',{},'Note for reviewer (optional)',note),
+        row(button('Request verified backup',()=>request('backup'),blocked),
+          button('Request lobby restart',()=>request('lobby'),blocked)))),
         panel('Approval queue',hint(pending.length+' pending'),
           ...s.proposals.map(p=>el('div',{className:'ra-stack agent-event'},
             row(el('strong',{text:'#'+p.id+' · '+p.action}),hint(p.state),hint(p.actor)),
+            el('div',{className:'approval-note'},el('strong',{text:'Requester note'}),
+              el('p',{text:p.note ?? 'No note provided.'})),
             ...(p.sha?[el('code',{text:p.sha+' · revision '+p.revision})]:[]),
             ...(p.state==='pending'?[row(hint('Expires '+new Date(p.expires).toLocaleString()),
-              button('Approve',()=>{if(confirm('Approve '+p.action+' request #'+p.id+'?')) change('approve',{id:p.id});},blocked||p.owner===s.principal),
+              button('Approve',()=>{if(confirm('Approve '+p.action+' request #'+p.id+'?'+
+                (p.sha?'\nBuild '+p.sha+' · revision '+p.revision:'')+
+                '\n\nRequester note\n'+(p.note ?? 'No note provided.'))) change('approve',{id:p.id});},blocked||p.owner===s.principal),
               button('Deny',()=>change('deny',{id:p.id}),blocked))]:[hint(p.reviewer??'')])))));
     } else {
       this.body.append(panel('Model Context Protocol',toggle('mcp'),

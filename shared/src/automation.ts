@@ -10,7 +10,9 @@ export const automationRules = {
 export type Rule = keyof typeof automationRules;
 export type Rules = Record<Rule,boolean>;
 export type Operation = 'backup'|'lobby'|'deploy'|'rollback';
+export const approvalNoteLimit = 500;
 export interface Proposal {
+  note?: string;
   id:number; action:Operation; actor:string; owner:string; expires:number; revision?:number; sha?:string;
   state:'pending'|'approved'|'denied'|'expired'|'dispatched'; reviewer?:string;
 }

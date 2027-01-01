@@ -30,7 +30,7 @@ const help = `Within Reason CLI · v1
   wr automation status | automation rules | automation history | automation stop
   wr automation resume --revision N | automation rule KEY on|off --revision N
   wr approvals | approvals approve|deny ID --revision N
-  wr remediation plan|execute ID | remediation request backup|lobby
+  wr remediation plan ID | remediation execute ID [--note TEXT] | remediation request backup|lobby [--note TEXT]
   wr backups status | list | create | verify ID | test ID | restore ID
   wr backups policy --revision N --quarters N --hours N --days N --weeks N --months N
   Restore writes a private, isolated copy only. No running service is changed.
@@ -38,7 +38,7 @@ const help = `Within Reason CLI · v1
   wr map-cache verify|download FILE
   wr map-cache unused|clear [--confirm PREVIEW_TOKEN]
   wr scale SPARE --revision N
-  wr deploy SHA --revision N | rollback SHA --revision N
+  wr deploy SHA --revision N [--note TEXT] | rollback SHA --revision N [--note TEXT]
 Use --json for machine output. Login instructions go to stderr.
 The current account and approved grants determine access. See /cli to revoke a device.`;
 const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'within-reason', 'cli');
@@ -134,7 +134,14 @@ async function main() {
   const send = (path,body)=>request(site,path,body,config.token);
   const monitor = (path, body) => request(site,path,body,config.token,'monitor');
   const control = body=>monitor('automation',body);
-  const propose = (operation,fields={})=>control({action:'request',operation,...fields});
+  const note = ['deploy','rollback'].includes(cmd) || (cmd==='remediation' && args[0]!=='plan')
+    ? flag('--note',true) : undefined;
+  const propose = (operation,fields={})=>{
+    const message=fields.note ?? note;
+    if (message!==undefined && (!message.trim() || message.length>500))
+      throw Error('Use 1–500 characters for the approval note.');
+    return control({action:'request',operation,...fields,note:message});
+  };
   const integer = value=>/^\d+$/.test(value) && Number.isSafeInteger(Number(value));
   if (cmd==='mcp' && !args.length) return serveMcp(send,monitor,control,propose);
   if (cmd==='backups') {
@@ -375,6 +382,8 @@ async function serveMcp(send,monitor,control,propose) {
   const {createInterface}=await import('node:readline');
   const number={type:'integer',minimum:0};
   const sha={type:'string',pattern:'^[0-9a-f]{40}$'};
+  const note={type:'string',maxLength:500,pattern:'\\S',
+    description:'Tell the reviewer what will change, why it is needed and the expected impact on players. Omit secrets and private details.'};
   const registry=new Map();
   function tool(name,description,properties,run,scope,write=false) {
     registry.set(name,{definition:{name,description,inputSchema:{type:'object',properties,
@@ -405,9 +414,9 @@ async function serveMcp(send,monitor,control,propose) {
   });
   tool('plan','Diagnose an incident and preview a possible action',{id:number},a=>monitor('diagnose?id='+a.id));
   tool('request_maintenance','Request a backup or lobby restart for independent approval',
-    {action:{type:'string',enum:['backup','lobby']}},a=>propose(a.action),'automation.request',true);
+    {action:{type:'string',enum:['backup','lobby']},note},a=>propose(a.action,{note:a.note}),'automation.request',true);
   for (const action of ['deploy','rollback']) tool('request_'+action,'Request '+action+' for independent approval',
-    {sha,revision:number},a=>propose(action,a),'releases.'+action,true);
+    {sha,revision:number,note},a=>propose(action,a),'releases.'+action,true);
   tool('acknowledge','Acknowledge an open incident',{id:number},a=>monitor('incidents/'+a.id+'/ack',{}),'monitor.manage',true);
   tool('director_games','Read opted-in TD wave samples and allowed changes',{},()=>send('director'),'director.read');
   tool('director_change','Request one listed change. Check the next sample to confirm.',

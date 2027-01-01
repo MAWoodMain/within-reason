@@ -84,7 +84,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🏷️ [BAR username](#bar-username)** | Find your BAR player ID and see public skill ratings and replay snapshots without a BAR login. |
 | **🔑 [Account-linked agents](docs/AGENT_ACCESS.md)** | Connect a CLI with browser approval and limit each installation to selected account permissions. |
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
-| **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and approve maintenance requests. |
+| **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and read the requester’s note before approving maintenance. |
 | **🔔 [Operations notifications](docs/NOTIFICATIONS.md)** | Subscribe to incident alerts and scheduled health reports from the admin portal or CLI. |
 | **🎛️ [Live director](docs/LIVE_DIRECTOR.md)** | Share co-op Tower Defense wave stats or opt into manual or automatic enemy health adjustments. |
 | **🧪 [Development feedback](docs/DEVELOPMENT_FEEDBACK.md)** | Compare releases, investigate recurring failures and prepare reviewed GitHub issues. |

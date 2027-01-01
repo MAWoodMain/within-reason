@@ -14,6 +14,14 @@ The independent monitor owns rules, the stop switch and approval queue. Only the
 
 Stop prevents new controller actions, cancels queued proposals and pauses rollouts at safe boundaries. An operation already running, a critical switch or a safety restore can finish. Games, scheduled snapshots, monitoring and Docker restart policies continue. During a lobby outage, an unexpired cached administrator grant can only read or stop. Resuming needs live authorisation. Missing control state blocks controller automation. Inspect current release state and the action journal before resuming.
 
+## Approval notes
+
+Under **Admin → Automation → Approvals**, read the requester note alongside the action, account and target build. The confirmation repeats the note and release target. A note describes the requester’s intent. It cannot change the approved operation or its permissions. Older entries without notes remain reviewable.
+
+MCP deployment, rollback and maintenance requests require a short plain-text note explaining what changes, why and the expected player impact. For example, “Fix reconnect failures after a lobby update. Players may briefly lose the lobby connection. Running matches continue.” Keep notes to 500 characters or fewer and omit sensitive details. Anyone with access to automation history can read them.
+
+The CLI accepts an optional `--note` on deploy, rollback, remediation request and remediation execute. Browser maintenance requests also accept a note. Notes stay with their proposals and are excluded from outbound alerts. Update the independent monitor before using the new frontend and CLI, then restart the local MCP adapter to load its new tool schemas.
+
 ## Operator workflow
 
 Use /admin/automation for diagnostics and emergency stop, /admin/automation/rules for switches, /admin/automation/history for results, /admin/approvals to request or review work and /admin/integrations for MCP. Each page supports browser history. Use the revision from the latest automation status for rule changes, resume and approval. Use the release revision for a deploy or rollback request.
@@ -29,7 +37,7 @@ wr automation stop
 wr automation resume --revision 8
 wr remediation plan 27
 wr remediation execute 27
-wr remediation request lobby
+wr remediation request lobby --note "Restore room creation after a failed health check. Browsers may briefly reconnect."
 wr approvals
 wr approvals approve 10 --revision 10
 wr approvals deny 11 --revision 11

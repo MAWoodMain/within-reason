@@ -5,3 +5,9 @@
 .auto-panel code { color:var(--accent); white-space:normal; overflow-wrap:anywhere }
 .auto-panel .diag-event { grid-template-columns:1.1fr 1fr 1.2fr 1.5fr }
 @media(max-width:780px) { .auto-panel .diag-event { grid-template-columns:1fr } }
+.auto-panel textarea { width:100%; resize:vertical; min-height:4.5rem }
+.approval-note { background:var(--bg-card); border-left:3px solid var(--accent); padding:.8rem 1rem; overflow-wrap:anywhere }
+.approval-note strong { color:var(--text-muted); font-size:.8rem }
+.approval-note p { margin:.3rem 0 0; line-height:1.5 }
+.approval-request summary { cursor:pointer; font-weight:600 }
+.approval-request[open] summary { margin-bottom:1rem }
