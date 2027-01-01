@@ -327,6 +327,12 @@ test('Death Valley pairs isolate one controller change and require mirrored star
       }
     }
   }
+  const extra = rows.filter(r => r.home === 'dust' &&
+    (r.defence === 'hold' || (r.defence === 'screen' && r.approach === 'standard')))
+    .map(r => ({...r,adaptive:1}));
+  assert.equal(valleyMatrix(307,false,true).length,2);
+  assert.equal(valleyPairs([...rows,...extra]).filter(p => p.method === 'followup').length,4);
+  assert.throws(() => valleyPairs([...rows,...extra.slice(0,4)]), /Incomplete/);
   const results=valleyPairs(rows);
   assert.equal(results.length,48);
   assert.ok(results.filter(p=>p.method==='resistance').every(p=>p.defendEconomicLost180===30));

@@ -17,9 +17,10 @@ export function valleyPairs(rows) {
     seats[r.team] = r;
   }
   const results = [];
+  const followup = [...blocks.values()].some(games => games.size > 19);
   for (const [id,games] of blocks) {
     const [seed,reverse] = id.split('/').map(Number);
-    if (!blocks.has(seed + '/' + (1-reverse)) || games.size !== 19) throw Error('Incomplete block ' + id);
+    if (!blocks.has(seed + '/' + (1-reverse)) || games.size !== (followup ? 21 : 19)) throw Error('Incomplete block ' + id);
     function game(home,away,route,guard,adaptive=0) {
       const key = [home,away,route,guard,adaptive].join('/');
       const pair = games.get(key);
@@ -57,6 +58,11 @@ export function valleyPairs(rows) {
         if (guard[0].pairMetal !== screen[0].pairMetal) throw Error('Unmatched screen cost');
         compare('counterplay',screen,guard);
         compare('pressure',guard,game(home,away,'hold','hold'));
+      }
+    }
+    if (followup) {
+      for (const [route,defence] of [['standard','screen'],['hold','hold']]) {
+        compare('followup',game('dust','armada',route,defence,1),game('dust','armada',route,defence));
       }
     }
     for (const away of ['armada','dust']) {
