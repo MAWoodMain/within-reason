@@ -46,5 +46,14 @@ it('refreshes Cold Reception on enemy vehicles without stacking or clearing othe
     gadget:UnitDestroyed(33)
     gadget:GameFrame(180)
     assert(writes == 3) -- an expired effect must not mutate a reused ID
+
+    hit(1, 1, 7, 50)
+    gadget:Shutdown()
+    assert(writes == 5 and speed == nil and expiry == nil)
+
+    hit(1, 1, 7, 50)
+    GG.UnitAttributes = nil
+    gadget:Shutdown()
+    assert(writes == 6 and expiry == nil)
   `);
 });

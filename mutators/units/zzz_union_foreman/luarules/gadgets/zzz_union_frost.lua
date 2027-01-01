@@ -16,7 +16,10 @@ local expiry = {}
 -- Use BAR's source-keyed modifier so subsequent hits refresh the duration
 -- without stacking, and thawing preserves other modifiers (including EMP).
 local function thaw(unitID)
-    GG.UnitAttributes.SetUnitModifier(unitID, "speed", nil, source)
+    -- BAR may already have unloaded its modifier gadget during Shutdown.
+    if GG.UnitAttributes then
+        GG.UnitAttributes.SetUnitModifier(unitID, "speed", nil, source)
+    end
     Spring.SetUnitRulesParam(unitID, source, nil, visible)
     expiry[unitID] = nil
 end

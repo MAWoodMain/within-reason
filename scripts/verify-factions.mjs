@@ -7,6 +7,7 @@
 // Pelagic production and abilities: --pelagic. Combat: --pelagic-air, --pelagic-naval or --pelagic-coast [--seed=N].
 // Append --pelagic to a deployment, Quick Start, grid or classic check to select The Harbourmaster.
 // Union production: --union [--picker|--classic|--grid|--models]. Combat: --union --special [--sea].
+// Combat coverage: --union --exercise=ground|flight|naval|defence|support.
 // Append --union to --starts or --quick-* for a Union / Dust pairing.
 // All-pairs combat: --normal-arena [--counters] [--union] [--pelagic] [--seed=N].
 // Ground matches: --normal-campaign <home> <away> (dust, order, union, pelagic, armada, cortex, legion) [--reverse] [--late] [--flank] [--comet] [--opening=scouts|raiders [--peace]] [--seed=N].
@@ -84,10 +85,12 @@ const pushes = trial === 'pushes';
 const both = !!deployment || quickStart || process.argv.includes('--both') || trial === 'openings' || pushes;
 const balance = process.argv.includes('--balance');
 const votive = !!trial || both || balance || process.argv.includes('--votive');
-const sea = naval || mechanics || deployment === 'sea' || deployment === 'coast' || quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
+const exercise = ['ground', 'flight', 'naval', 'defence', 'support'].find(key => args.includes('--exercise=' + key));
+const sea = ['flight', 'naval', 'support'].includes(exercise) || naval || mechanics || deployment === 'sea' || deployment === 'coast' || quickSea || trial === 'broadsides' || scenario === 'sea' || scenario === 'fleet' || scenario === 'coast';
 const campaign = trial === 'campaign';
 const match = normal || campaign || trial === 'barb';
-const flags = special && union ? ['--union', '--special', '--sea']
+const flags = exercise && production ? ['--union', '--exercise=' + exercise]
+  : special && union ? ['--union', '--special', '--sea']
   : production ? ['--union', picker ? '--picker' : '--models']
   : deployment ? ['--starts=' + deployment]
   : naval ? [args[0], '--seed=' + seed]
@@ -112,7 +115,8 @@ if (args.some(arg => !flags.includes(arg)) || new Set(args).size !== args.length
 const classic = scenario === 'classic';
 const graphical = preview || menus;
 const observer = { focus: 'duels', solar: 'opening', classic: 'grid' }[scenario] ?? scenario;
-const observerFile = mechanics ? 'verify-pelagic.lua'
+const observerFile = exercise ? `verify-union-${exercise}.lua`
+  : mechanics ? 'verify-pelagic.lua'
   : naval ? `verify-${trial}.lua`
   : airTrial ? 'verify-votive-dogfights.lua'
   : production && args.includes('--models') ? 'verify-union-models.lua'
@@ -254,7 +258,7 @@ const first = quickStart || preview ? 'Armada'
   : picker || multiple ? 'Cortex'
   : mechanics || production || special || (menus && (pelagic || union)) ? pickedFaction
   : votive ? factions.order : factions.dust;
-const sides = normal ? [factions[home], factions[away]] : mechanics || scenario || special || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
+const sides = normal ? [factions[home], factions[away]] : exercise || mechanics || scenario || special || balance || (trial && !both) ? [first, match ? 'Legion' : 'Cortex'] : [first, 'Armada', 'Cortex', 'Legion'];
 if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
@@ -316,7 +320,7 @@ const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
   MapName=${flea ? 'Ravaged Remake v1.2' : comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
-  ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : mechanics || airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
+  ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : exercise || mechanics || airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=${port};
@@ -343,7 +347,7 @@ async function run(profile, game) {
   ].join('\n'));
   const child = spawn(path.join(engine, graphical ? 'spring' : 'spring-headless'), [
     '--isolation-dir', profile, '--write-dir', profile, '--config', config, scriptPath,
-  ], { cwd: profile, stdio: 'ignore', timeout: arena ? 900000 : naval ? 600000 : match ? 360000 : graphical || trial || special || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
+  ], { cwd: profile, stdio: 'ignore', timeout: exercise ? 240000 : arena ? 900000 : naval ? 600000 : match ? 360000 : graphical || trial || special || columnOnly.includes(scenario) ? 240000 : balance ? 145000 : 90000 });
   const [status] = await once(child, 'close');
   const log = path.join(profile, 'infolog.txt');
   // Sound=0 reports impact samples as unavailable (also for stock explosions).
