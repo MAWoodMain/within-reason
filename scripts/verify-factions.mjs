@@ -17,7 +17,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
-import { validateCalibration, validateOpening } from './simulation/matchups.mjs';
+import { valleyScenario, validateCalibration, validateOpening } from './simulation/matchups.mjs';
 import { fileURLToPath } from 'node:url';
 
 import {
@@ -64,7 +64,8 @@ const factions = {union: 'The Union of Independent Appliances', pelagic: 'The Pe
 const [home, away] = normal ? args.splice(1, 2) : [];
 validateOpening(opening, { away, comet: args.includes('--comet'), late: args.includes('--late'), flank: args.includes('--flank') });
 const flea = normal && args.includes('--flea');
-const { calibrated, oneTechnical } = validateCalibration({ home, away, flea, args });
+const valley = valleyScenario(home, away, args);
+const { calibrated, oneTechnical } = valley ? { calibrated: true, oneTechnical: false } : validateCalibration({ home, away, flea, args });
 const knowledge = args.find(arg => arg.startsWith('--knowledge='))?.slice('--knowledge='.length);
 if (knowledge !== undefined && (!flea || home !== 'armada' || away !== 'dust' ||
     !['unfamiliar', 'informed', 'experienced'].includes(knowledge))) {
@@ -98,6 +99,7 @@ const flags = special && union ? ['--union', '--special', '--sea']
   : ['--multiple', '--picker', '--both', '--balance', '--votive', ...(scenario ? ['--' + scenario] : [])];
 if (arena && !union && !pelagic) flags.push('--counters');
 if (knowledge) flags.push('--knowledge=' + knowledge);
+if (valley) flags.push('--death-valley', '--screen');
 if (flea) flags.push('--flea', '--calibrated', '--one-technical', '--routes', '--outer', '--shared-centre', '--peace', '--adaptive', '--no-tower');
 if (normal && opening) flags.push('--opening=' + opening, '--peace');
 if (mechanics) flags.push('--pelagic');
@@ -135,7 +137,7 @@ const observerFile = mechanics ? 'verify-pelagic.lua'
 console.log(engineVersion, gameType, dir, observerFile, process.argv.slice(2).join(' '));
 
 const comet = normal && args.includes('--comet');
-const archive = flea ? 'ravaged_remake_v1.2.sd7' : comet ? 'comet_catcher_remake_1.8.sd7' : sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
+const archive = valley ? 'death_valley_v1.0.1.sd7' : flea ? 'ravaged_remake_v1.2.sd7' : comet ? 'comet_catcher_remake_1.8.sd7' : sea ? 'supreme_isthmus_v2.1.sd7' : 'full_metal_plate_1.7.sd7';
 fs.mkdirSync(path.join(dir, 'maps'));
 fs.copyFileSync(path.join(barDataDir, 'maps', archive), path.join(dir, 'maps', archive));
 for (const name of ['packages', 'pool']) {
@@ -192,10 +194,12 @@ function campaignConfig() {
   // Both optional strings have been checked against a fixed vocabulary.
   const fields = [
     `home="${home}"`, `away="${away}"`, `comet=${comet}`,
-    ...['flank', 'late', 'peace', 'adaptive', 'routes', 'outer'].map(key => `${key}=${args.includes('--' + key)}`),
+    ...['flank', 'late', 'peace', 'adaptive', 'outer'].map(key => `${key}=${args.includes('--' + key)}`),
     `sharedCentre=${args.includes('--shared-centre')}`, `calibrated=${calibrated}`, `oneTechnical=${oneTechnical}`,
     `noTower=${args.includes('--no-tower')}`,
   ];
+  fields.push(`routes=${valley || args.includes('--routes')}`);
+  if (valley) fields.push('valley=true', `screen=${args.includes('--screen')}`);
   if (opening) fields.push(`opening="${opening}"`);
   if (knowledge) fields.push(`knowledge="${knowledge}"`);
   return Buffer.from(`return {${fields.join(',')}}`);
@@ -258,7 +262,7 @@ if (both) sides.push(quickStart ? 'Armada' : 'Dust Column');
 const starts = [[512, 512], [3600, 512], [512, 3600], [3600, 3600], [2048, 3600]];
 if (multiple) sides.push('Fixture');
 const twoPlayers = multiple || both;
-const matchStarts = flea ? [[816,4416], [4304,704]] : comet ? [[1040,2608], [7152,3536]] : normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
+const matchStarts = valley ? [[3488,656],[2656,6512]] : flea ? [[816,4416], [4304,704]] : comet ? [[1040,2608], [7152,3536]] : normal && !args.includes('--late') ? [[4096, 6144], [8192, 6144]] : [[2048, 6144], [10240, 6144]];
 if (args.includes('--reverse')) matchStarts.reverse();
 const teams = sides.map((side, i) => {
   const [x, z] = match ? matchStarts[i] : starts[sides.length === 2 && i ? 2 : i];
@@ -313,7 +317,7 @@ function deploymentScript() {
 const menuResources = menus && union ? 'startenergy=6000;startenergystorage=6000;' : '';
 const script = deployment ? deploymentScript() : `[GAME]{
   GameType=WR Factions Test 1;
-  MapName=${flea ? 'Ravaged Remake v1.2' : comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
+  MapName=${valley ? 'Death Valley v1.0.1' : flea ? 'Ravaged Remake v1.2' : comet ? 'Comet Catcher Remake 1.8' : sea ? 'Supreme Isthmus v2.1' : 'Full Metal Plate 1.7'};
   StartPosType=${preview ? 2 : 3};
   ${normal || arena || naval ? 'FixedRNGSeed=' + seed + ';' : mechanics || airTrial || quickStart || pushes || ['duels', 'ballistics', 'mixed', 'coast'].includes(observer) ? 'FixedRNGSeed=1;' : ''}
   IsHost=1;
@@ -390,3 +394,5 @@ if (twoPlayers) {
 }
 const runs = await Promise.allSettled(profiles.map(args => run(...args)));
 for (const response of runs) if (response.status === 'rejected') throw response.reason;
+// A full Death Valley sweep would otherwise retain 9 GiB of identical private map copies.
+if (valley) fs.unlinkSync(path.join(dir, 'maps', archive));

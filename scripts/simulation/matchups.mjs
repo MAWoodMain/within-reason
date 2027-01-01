@@ -39,3 +39,15 @@ export function validateCalibration({ home, away, flea, args }) {
   }
   return { calibrated, oneTechnical };
 }
+
+// Separate the Death Valley harness from the older Ravaged balance matrices.
+export function valleyScenario(home, away, args) {
+  if (!args.includes('--death-valley')) return false;
+  if (!['cortex','dust'].includes(home) || !['armada','dust'].includes(away) || home === away ||
+      args.some(a => !['--normal-campaign','--flea','--death-valley','--reverse','--screen',
+        '--shared-centre','--peace','--adaptive'].includes(a) && !/^--seed=\d+$/.test(a)) ||
+      !args.includes('--flea') || (args.includes('--peace') && args.includes('--screen'))) {
+    throw Error('Death Valley needs Cortex or Dust defending, Armada or Dust attacking, and a valid Flea policy.');
+  }
+  return true;
+}
