@@ -7,20 +7,18 @@ export type Save =
   | { remove: string };
 
 type Operation =
-  | { op: 'save'; changes: Save[] }
+  | { op: 'save'; changes: Save[]; clear?: boolean }
   | { op: 'launch'; room: string; attempt: string; port: number; started: number; launch: Uint8Array; saved: Uint8Array }
   | { op: 'command'; attempt: string; stop: boolean; request: Uint8Array }
   | { op: 'ack'; id: number }
   | { op: 'finish'; attempt: string }
   | { op: 'expire'; attempt: string }
-  | { op: 'clear' | 'close' };
+  | { op: 'close' };
 
 function execute(db: ReturnType<typeof openGames>, task: Operation) {
   switch (task.op) {
-    case 'clear':
-      db.exec('DELETE FROM waiting');
-      break;
     case 'save':
+      if (task.clear) db.exec('DELETE FROM waiting');
       for (const item of task.changes) {
         if ('remove' in item) db.prepare('DELETE FROM waiting WHERE room=?').run(item.remove);
         else if ('attempt' in item) db.prepare('UPDATE snapshots SET checkpoint=? WHERE attempt=?').run(item.bytes, item.attempt);
@@ -112,6 +110,7 @@ export class GameWriter {
       this.pump();
     });
     const stop = () => {
+      if (!this.ended && this.current?.task.op !== 'close' && this.depth) this.failures += this.depth;
       this.ended = true;
       const error = Error('Game storage worker stopped');
       this.current?.reject(error);

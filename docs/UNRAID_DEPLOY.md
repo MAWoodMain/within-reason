@@ -233,3 +233,64 @@ For containers managed manually, follow these steps.
    node scripts/fetch-admin-report.mjs --list --limit 10
    ```
    See [`docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`](MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md) for full telemetry inspection and error triage commands.
+
+## Lobby database performance
+
+Open **Infrastructure → Game servers** or run `wr status --json` with health.read.
+The performance object reports p50, p95, p99 and maximum elapsed milliseconds over
+the latest 512 completed API requests and 512 event-loop samples (100 ms timer
+drift). API timing starts after request parsing and excludes network transit and
+WebSocket traffic. Game writer queue depth is live. Busy retries, exhausted waits
+and failed operations count since lobby startup. A timeout also counts as a
+failure. These counters cover the game writer only. No player or request details
+are recorded. Investigate sustained API p95 above 100 ms, queue growth or failures.
+
+### Storage and migration
+
+Use a private local SSD pool directory excluded from mover for the lobby /data
+root. Mount the existing array cache, match-archive, replay-ipc, monitor,
+monitor-feed and monitor-feed-mail directories back at their original subpaths.
+Keep the monitor's separate data mount and the replay service mounts consistent.
+Mount the exact same SSD game-service directory at /data/game-service for every
+slot, including stopped slots. Never give workers the lobby root. Keep bulk
+media and maps on the array. Preserve ownership and use 0700 for control.
+SQLite WAL requires local filesystem locking across all processes.
+
+1. Disable competing updaters and check that the controller is stable. Wait for
+   games to finish. Stop the release controller and acquire the maintenance
+   lock, then verify zero reservations and no connected players. Stop the lobby
+   and all worker slots. Do not copy running databases or remove WAL files.
+2. Preserve the private stack and release journal together. Make a restricted
+   cold backup of the data root excluding the bulk and IPC mounts above. Include
+   all database sidecars and operations snapshots. Verify file contents and run
+   SQLite integrity_check on each copied database before promotion.
+3. Update the private stack.json bind mounts, preserving image digests and
+   other settings. Check Compose configuration and recreate all slots and the
+   lobby from this stack. Check mounts, account access, capacity and worker
+   builds, then restart the controller. Keep a separate scheduled backup of
+   the SSD data. The Infrastructure settings snapshots alone cannot restore it.
+4. Before reopening admission, revert failed migrations by stopping all new
+   consumers and restoring the previous stack and cold data together. After
+   writes resume, move fresh consistent data back during another drain to avoid
+   losing newer state. Never let two control directories run concurrently.
+
+### Persistence boundaries
+
+Game, account, strategy, history and infrastructure SQLite stores use WAL with
+FULL durability. Metrics retain NORMAL. Worker heartbeats run every five seconds
+with a 15-second freshness check. Only the per-port lock establishes ownership.
+Game progress keeps its two-second sampling interval. The lobby reads changed
+revisions and routes launches, commands, completions and room saves through
+a typed worker queue. Only acquisition of the write transaction is retried.
+Commands can pass pending saves. Room state broadcasts and session membership
+changes mark rooms for a batch after 35 ms. Abrupt loss can discard uncommitted
+changes. Orderly shutdown and rolling handoff flush checkpoints before release.
+Keep UI acknowledgement separate from persistence and use attempt IDs for
+future storage adapters. SQLite reads, admission fences, final handoff and
+other stores still have synchronous paths.
+
+To compare deployments, sample both auth status endpoints concurrently over
+loopback 64 times, pausing 550 ms between pairs. Discard the first pair. Use
+a new scratch database on the target volume for 12 single-row autocommits per
+journal and sync mode. Record concurrent game load and distinguish synthetic
+writes from player response times.

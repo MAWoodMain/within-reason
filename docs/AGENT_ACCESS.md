@@ -61,3 +61,9 @@ wr map-cache unused --confirm PREVIEW_TOKEN
 ~~~
 
 Use the exact filename from list. Refresh and individual checks run in the background. Check status again for the outcome. **download** also replaces an existing file after validation. **unused** previews retired versions. To remove all verified copies, run `wr map-cache disable`, then `wr map-cache clear`. Inspect the preview and submit `wr map-cache clear --confirm PREVIEW_TOKEN` only if those files should be removed. A new preview supersedes the previous one. Expired or changed plans require a fresh preview.
+
+### Lobby performance
+
+Use `wr status --json` (health.read) or MCP health. Read performance.apiMs,
+performance.eventLoopDelayMs and performance.gameWrites for latency, timer
+drift and game database contention. See [sampling and migration](UNRAID_DEPLOY.md#lobby-database-performance).

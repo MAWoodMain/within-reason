@@ -15,7 +15,7 @@ it('keeps the event loop responsive under writer contention and rolls back faile
   const bytes = Buffer.from('test');
   try {
     expect(db.prepare('PRAGMA journal_mode').get()?.journal_mode).toBe('wal');
-    await writer.submit({ op: 'clear' });
+    await writer.submit({ op: 'save', changes: [], clear: true });
     db.exec('BEGIN IMMEDIATE');
     let done = false;
     const submitted = writer.submit({ op: 'save', changes: [{ room: 'r', bytes, media: bytes }] })

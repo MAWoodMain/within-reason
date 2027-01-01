@@ -171,6 +171,10 @@ export function registerHttpFallbacks(app: express.Express, configuredDir?: stri
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if ((err as { errcode?: number } | null)?.errcode === 5) {
+      res.status(503).json({ error: 'STORAGE_BUSY', message: 'Server busy. Refresh before trying again.' });
+      return;
+    }
     if (err instanceof AccountError || err instanceof PrivacyError) {
       res.status(err.status).json({ message: err.message });
       return;

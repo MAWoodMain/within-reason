@@ -41,6 +41,7 @@ export class GameController implements MatchController {
   private readonly dirty = new Set<string>();
   private readonly removed = new Set<string>();
   private readonly launching = new Map<string, Promise<void>>();
+  private resetWaiting = false;
   private saving?: Promise<void>;
   private wake?: NodeJS.Timeout;
   private readonly lobbyLock;
@@ -146,12 +147,14 @@ export class GameController implements MatchController {
       this.wake = undefined;
       this.saving = this.persist().finally(() => {
         this.saving = undefined;
-        if (this.dirty.size || this.removed.size) this.schedule(150);
+        if (this.dirty.size || this.removed.size || this.resetWaiting) this.schedule(150);
       });
     }, ms).unref();
   }
 
   private async persist() {
+    const clear = this.resetWaiting;
+    this.resetWaiting = false;
     const ids = [...this.dirty];
     const deleted = [...this.removed];
     this.dirty.clear();
@@ -179,13 +182,14 @@ export class GameController implements MatchController {
           } else if (!bytes.equals(previous.bytes)) changes.push({ room: id, bytes });
           else continue;
           committed.push(() => {
-            if (this.recoverWaiting && !this.removed.has(id)) this.waiting.set(id, { bytes, demo });
+            if (!this.resetWaiting && this.recoverWaiting && !this.removed.has(id)) this.waiting.set(id, { bytes, demo });
           });
         }
       }
-      if (changes.length) await this.writer.submit({ op: 'save', changes });
+      if (changes.length || clear) await this.writer.submit({ op: 'save', changes, clear });
       for (const update of committed) update();
     } catch {
+      this.resetWaiting ||= clear;
       for (const id of ids) this.dirty.add(id);
       for (const id of deleted) this.removed.add(id);
       console.warn('[Games] Retrying room checkpoints');
@@ -194,12 +198,17 @@ export class GameController implements MatchController {
 
   setPersistence(enabled: boolean) {
     this.recoverWaiting = enabled;
+    if (!this.lobby) {
+      if (!enabled) this.db.exec('DELETE FROM waiting');
+      return;
+    }
     if (!enabled) {
-      if (this.saving) {
-        void this.writer.submit({ op: 'clear' }).catch(() => console.warn('[Games] Persistence clear failed'));
-      } else this.db.exec('DELETE FROM waiting');
+      this.resetWaiting = true;
       this.waiting.clear();
-    } else if (this.lobby) this.flushWaiting();
+      this.schedule();
+    } else {
+      for (const id of this.lobby.roomManager.listRoomIds()) this.checkpointRoom(id);
+    }
   }
 
   forgetRoom(id: string) {
@@ -225,15 +234,15 @@ export class GameController implements MatchController {
     this.waiting.set(id, { bytes, demo: demoBuffer });
   }
 
-  flushWaiting() {
-    if (this.closing || !this.recoverWaiting) return;
+  private flushWaiting() {
+    if (!this.recoverWaiting) return;
     for (const id of this.lobby.roomManager.listRoomIds()) this.saveWaiting(id);
     for (const id of this.waiting.keys()) if (!this.lobby.roomManager.hasRoom(id)) this.forgetRoom(id);
   }
 
   prepareHandoff() {
     if (this.closing || this.active.size !== this.lobby.serverPool.getCapacity().inUse) return false;
-    if (this.saving || this.writer.depth || this.removed.size) return false;
+    if (this.saving || this.writer.depth || this.resetWaiting || this.removed.size) return false;
     this.flushWaiting();
     for (const [id, job] of this.active) this.save(id, job);
     return this.lobby.roomManager.listRoomIds().every(id => {
@@ -409,10 +418,10 @@ export class GameController implements MatchController {
     clearInterval(this.timer);
     await Promise.allSettled([this.pending, this.saving, ...this.launching.values()]);
     await this.writer.submit({ op: 'close' });
+    this.db.exec('PRAGMA busy_timeout=5000');
     for (const id of this.removed) this.db.prepare('DELETE FROM waiting WHERE room=?').run(id);
-    this.closing = false;
+    if (this.resetWaiting) this.db.exec('DELETE FROM waiting');
     this.flushWaiting();
-    this.closing = true;
     for (const [id, job] of this.active) this.save(id, job);
     this.lobby.serverPool.useWorkers(() => new Set());
     this.db.close();

@@ -75,6 +75,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **🔄 [Rolling updates](docs/ROLLING_UPDATES.md)** | Manage automatic deployments and rollback from Infrastructure while active games finish on their original workers. |
 | **🧭 [Administration](docs/ADMIN.md)** | Navigate between bookmarked matches, player histories, server settings and deployment health. |
 | **📈 [Automatic worker scaling](docs/WORKER_SCALING.md)** | Keep spare game servers ready, retire idle workers and monitor resource use in Infrastructure. |
+| **⏱️ [Lobby performance](docs/UNRAID_DEPLOY.md#lobby-database-performance)** | Check response times, event loop delays and database contention in Infrastructure or the CLI. |
 | **💾 [Waiting room recovery](docs/INDEPENDENT_GAMES.md)** | Rejoin the same room after a lobby update. |
 | **⚖️ [Skill balancing](#skill-balancing)** | Split two Standard teams using local results and a limited initial BAR estimate. |
 | **🏷️ [BAR username](#bar-username)** | Find your BAR player ID and see public skill ratings and replay snapshots without a BAR login. |
