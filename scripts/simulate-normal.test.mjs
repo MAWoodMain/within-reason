@@ -1,3 +1,6 @@
+import { valleyScenario } from './simulation/matchups.mjs';
+import { valleyMatrix } from './simulation/death-valley.mjs';
+import { valleyPairs } from './simulation/valley-pairs.mjs';
 import { routePairs } from './simulation/route-pairs.mjs';
 import { readPadl } from './simulation/read-padl.mjs';
 // node --test scripts/simulate-normal.test.mjs
@@ -302,4 +305,72 @@ test('route comparisons require both starts and drop only censored measurements'
   assert.throws(() => routePairs(rows.slice(0, 6)), /Incomplete/);
   assert.throws(() => routePairs(rows.slice(1)), /Incomplete/);
   assert.throws(() => routePairs([...rows, rows[0]]), /unique/);
+});
+
+test('Death Valley pairs isolate one controller change and require mirrored starts', () => {
+  const rows = [];
+  for (const reverse of [0,1]) {
+    const matrix = valleyMatrix(307,reverse);
+    assert.equal(matrix.length,19);
+    for (const args of matrix) {
+      const [,home,away] = args;
+      assert.ok(valleyScenario(home,away,[args[0],...args.slice(3)]));
+      assert.equal(args.includes('--reverse'),Boolean(reverse));
+      const hold = args.includes('--peace');
+      for (const team of [0,1]) {
+        rows.push({seed:307,reverse,home,away,team,faction:team ? away : home,
+          approach:hold ? 'hold' : args.includes('--shared-centre') ? 'shared-centre' : 'standard',
+          defence:hold ? 'hold' : args.includes('--screen') ? 'screen' : 'guard',
+          adaptive:Number(args.includes('--adaptive')),pairMetal:home==='dust'?240:86,
+          economicMetal180:home==='dust'?50:20,raid:hold ? null : 141,
+          income300:team ? 10 : null});
+      }
+    }
+  }
+  const results=valleyPairs(rows);
+  assert.equal(results.length,48);
+  assert.ok(results.filter(p=>p.method==='resistance').every(p=>p.defendEconomicLost180===30));
+  assert.ok(results.filter(p=>p.method==='pressure').every(p=>p.firstRaid===null));
+  assert.ok(results.every(p=>p.defendIncome300===null && p.attackIncome300===0));
+  assert.throws(()=>valleyPairs(rows.slice(0,38)), /Incomplete/);
+  assert.throws(()=>valleyPairs(rows.slice(1)), /Missing/);
+  assert.throws(()=>valleyPairs([...rows,rows[0]]), /Invalid/);
+  rows[4].pairMetal=999;
+  assert.throws(()=>valleyPairs(rows), /cost/);
+  for (const args of [['--death-valley'],['--death-valley','--flea','--outer'],
+    ['--death-valley','--flea','--screen','--peace']]) {
+    assert.throws(()=>valleyScenario('dust','armada',args));
+  }
+});
+
+test('Death Valley evidence checks mirrored gates, cue order, redirection and recovery', () => {
+  const lines = [
+    '1.2 Beyond All Reason test-123 fixture verify-flea.lua --normal-campaign cortex dust --flea --death-valley --screen --adaptive --seed=307',
+    'Campaign pack fixture.sdz',
+    'WR_FACTIONS flea start team=0 faction=cortex x=3488 z=656 fps=30',
+    'WR_FACTIONS flea start team=1 faction=dust x=2656 z=6512 fps=30',
+    'WR_FACTIONS flea attack-route team=1 t=70 unit=1 x=3972 z=3584',
+    'WR_FACTIONS flea attack-route team=1 t=95 unit=2 x=2172 z=3584',
+    'WR_FACTIONS flea contact team=1 f=3001 source=damage',
+    'WR_FACTIONS flea redirect team=1 f=3060 cue=3001',
+    'WR_FACTIONS flea rejoin team=1 t=135',
+    'WR_FACTIONS flea loss team=0 unit=cormex f=3153',
+  ];
+  for (const team of [0,1]) for (let t=5;t<=360;t+=5) {
+    const lost=Number(!team && t>105);
+    const mex=3+Number(!team && t>=120);
+    lines.push('WR_FACTIONS flea economy team='+team+' t='+t+' live='+(mex-lost)+' wind=8 income=10');
+    lines.push('WR_FACTIONS flea state team='+team+' t='+t+' mex='+mex+' lost='+lost+' workersLost=0');
+  }
+  lines.push('WR_FACTIONS flea end frame=10800','WR_FACTIONS PASS flea');
+  const log=lines.join('\n');
+  const [home,away]=calibrationRows([log]);
+  assert.equal(home.mexRecovery,14.9);
+  assert.equal(away.latency,1.97);
+  assert.equal(away.raid,null);
+  assert.equal(away.reached,0);
+  for (const invalid of [log.replace('x=3972','x=3072'),log.replace('cue=3001','cue=3061'),
+    log.replace('--adaptive',''),log.replace('t=135\nWR_FACTIONS flea loss','t=90\nWR_FACTIONS flea loss')]) {
+    assert.throws(()=>calibrationRows([invalid]));
+  }
 });
