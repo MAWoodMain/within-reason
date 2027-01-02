@@ -1,5 +1,6 @@
 -- Keep stock strategic weapon definitions in step with the installed game's
 -- stockpile, interception, long-range artillery and shield rules.
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 local function site(name, source, volume, scriptName)
     local id = "zzz_votive_" .. name
@@ -11,6 +12,7 @@ local function site(name, source, volume, scriptName)
     def.collisionvolumetype, def.collisionvolumescales = "CylY", volume
     def.collisionvolumeoffsets = "0 0 0"
     def.corpse, def.featuredefs = nil, nil
+    wrecks.attach(def)
     local cp = def.customparams
     cp.model_author = "The Order of the Last Toll"
     cp.normaltex, cp.subfolder = nil, nil

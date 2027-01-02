@@ -179,8 +179,11 @@ if commander then
     end
 end
 
-function script.Killed()
+local hasHeap = FeatureDefNames[UnitDefs[unitDefID].name .. "_heap"] ~= nil
+
+function script.Killed(recentDamage, maxHealth)
     Explode(gun, SFX.FALL + SFX.SMOKE)
     Explode(torso, SFX.SHATTER)
+    if hasHeap and recentDamage and maxHealth and recentDamage > maxHealth * 0.5 then return 2 end
     return 1
 end

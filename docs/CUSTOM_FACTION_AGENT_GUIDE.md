@@ -140,6 +140,16 @@ The classic run loads all registered factions, checks their mappings against BAR
 
 Recoil adds collision offsets to the S3O midpoint. For a ground unit whose collision box should begin at ground level, set its vertical offset to half the collision height minus the model midpoint Y. A 33-unit box centered at 16.5 needs zero offset. Adding another 16 units can let a level shot pass under a tank and deal only splash damage. Check the world-space bottom in Recoil, then compare direct hits against a stationary stock target at short and long range. See [the Dust Column observer](../scripts/verify-column-ballistics.lua) for a raised control and inherited variants.
 
+## Wreckages and reclaim parity
+
+Every new faction must match stock BAR's wreckage economy (`dead` = 60% metal and resurrectable on normal kills, `heap` = 25% metal on overkill) so reclamation, resurrection, and battlefield rubble behave fairly against Armada, Cortex, Legion, and other custom factions.
+
+- Add a pack-local helper such as `gamedata/zzz_<slug>_wrecks.lua` (see [Dust Column](../mutators/units/zzz_column_marshal/gamedata/zzz_column_wrecks.lua), [the Order](../mutators/units/zzz_votive_commander/gamedata/zzz_votive_wrecks.lua), and [Pelagic Assembly](../mutators/units/zzz_pelagic_commander/gamedata/zzz_pelagic_wrecks.lua)) that attaches `corpse = "DEAD"` with `dead` + `heap` using footprint-sized stock rubble models (`Units/arm1x1a.s3o`..`arm7x7a.s3o` and `arm1x1b.s3o`..`arm7x7d.s3o`), `blocking = false` on sea/sub/floating/hover/amphibious units, and `corpse = "ROCKTEETH"` on `objectify = true` walls.
+- Leave `corpse` unset (and return `0` in `script.Killed`) **only** for BAR's intentional no-wreck roles: aircraft, nano turrets, T1 energy converters, kamikaze units, mines, and decoys. Do **not** strip `corpse`/`featuredefs` when wrapping stock strategic structures (`armamd`, `armsilo`, `armbrtha`, `armgate`, `armmmkr`) — attach faction-consistent `dead` + `heap` definitions instead.
+- Never use `corpse = "HEAP"` alone on mobile units or buildings: BAR's post-processing clamps `_heap` features to 25% metal and disables resurrection regardless of the Lua `metal` field.
+- In every shared LUS `script.Killed(recentDamage, maxHealth)`, guard `return 2` with `FeatureDefNames[UnitDefs[unitDefID].name .. "_heap"] ~= nil` (and return `0` when `wreckName == ""`) so commanders, walls, and heap-less inherited stock units (`armjamt`, `armfrad`, `armason`, `armsy`, `armasy`, `armcs`, `armacsub`) never lose their wreckage on overkill.
+- Before hand-off, test every unit in the faction in isolated headless Recoil under both normal kills and heavy overkill to verify that every wreckable unit spawns a wreckage with expected metal and zero missing-model errors. See [the custom unit guide](CUSTOM_UNIT_AGENT_GUIDE.md#wreckages-corpse-featuredefs-and-scriptkilled) for the full schema.
+
 ## Acceptance checks
 
 Run from the new worktree. Install workspace dependencies first. Use only isolated engine write directories inside .test-sandbox. Never edit a BAR installation.

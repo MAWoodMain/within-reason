@@ -239,7 +239,7 @@ def verify():
                 assert len(list(g.hidden.keys())) == row[6]
                 g.advance(14000)
                 assert not list(g.hidden.keys())
-        assert s.Killed() == 0
+        assert s.Killed() == (0 if k in (4, 12) else 1)
         print(
             row[0],
             len(list(walk(rig.b))),

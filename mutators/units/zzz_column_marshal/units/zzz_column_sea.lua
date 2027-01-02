@@ -1,5 +1,6 @@
 -- The Column's fleet shares the same crane, fire-control and propulsion rig.
 local plans = VFS.Include("gamedata/zzz_column_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local ships = {}
 
 local function ship(id, tier, group, width, length, height, size, metal, energy, build, hp, speed, turn, vision, sonar)
@@ -29,6 +30,7 @@ local function ship(id, tier, group, width, length, height, size, metal, energy,
         sfxtypes = { explosiongenerators = { sub and "custom:subbubbles" or "custom:waterwake-small" } },
         weapondefs = {}, weapons = {},
     }
+    wrecks.attach(hull, { sea = true })
     ships[key] = hull
     return hull
 end

@@ -1,4 +1,5 @@
 -- Defensive works. The wall and spinning sensor arrays use the base script.
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 local prefix = "zzz_votive_"
 
@@ -16,6 +17,7 @@ local function site(key, group, tier, size, volume, metal, energy, time, hp)
         customparams = { unitgroup = group, techlevel = tier, model_author = "The Order of the Last Toll" },
         sounds = { canceldestruct = "cancel2", underattack = "warning1" },
     }
+    wrecks.attach(unit)
     defs[id] = unit
     return unit
 end
@@ -25,6 +27,7 @@ wall.blocking, wall.crushresistance, wall.collisionvolumetype = true, 250, "Box"
 wall.levelground, wall.maxslope, wall.repairable, wall.sightdistance = false, 60, false, 1
 wall.yardmap, wall.explodeas, wall.selfdestructas = "ffff", "WallExplosionMetal", "WallExplosionMetal"
 wall.customparams.objectify, wall.customparams.paralyzemultiplier = true, 0
+wrecks.wall(wall)
 
 local veil = site("veil", "util", 1, 2, "22 51 22", 240, 8000, 9500, 690)
 veil.radardistancejam, veil.energyupkeep, veil.onoffable = 490, 40, true

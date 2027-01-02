@@ -1,4 +1,5 @@
 -- Vehicles assigned to the Motor Pool and Arsenal by the Dust Column tech tree.
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local support = {}
 local function vehicle(role, tier, group, cost, energy, time, hp, speed, turn, vision, hitbox, offset)
     local id = "zzz_column_support_" .. role
@@ -15,6 +16,7 @@ local function vehicle(role, tier, group, cost, energy, time, hp, speed, turn, v
         explodeas = "smallExplosionGeneric", selfdestructas = "smallExplosionGenericSelfd",
         customparams = {model_author = "Dust Column", unitgroup = group, techlevel = tier},
     }
+    wrecks.attach(def)
     support[id] = def
     return def
 end
@@ -36,6 +38,7 @@ scrambler.customparams.deactivate_time = 8
 
 local bridge = vehicle("bridge", 2, "buildert2", 210, 3430, 7600, 1440, 47, 345, 360, "30 21 39", "0 -4 2")
 bridge.movementclass, bridge.maxwaterdepth = "ATANK3", 255
+bridge.featuredefs.dead.blocking = false
 bridge.builder, bridge.canrepair, bridge.canreclaim, bridge.canassist = true, true, true, true
 bridge.workertime, bridge.builddistance, bridge.terraformspeed = 105, 142, 525
 bridge.buildoptions = VFS.Include("gamedata/zzz_column_plans.lua").air1

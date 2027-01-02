@@ -36,8 +36,8 @@ function script.Shot1()
     port = port % #tubes + 1
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(pivot, SFX.FALL + SFX.FIRE)
     Explode(turret, SFX.SHATTER)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

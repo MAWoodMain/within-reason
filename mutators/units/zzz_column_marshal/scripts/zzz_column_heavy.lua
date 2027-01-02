@@ -81,9 +81,9 @@ if not siege then
     function script.Shot2() StartThread(kick, autogun, 1.3, 67) end
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(turret, SFX.SHATTER)
     if secondary then Explode(secondary, SFX.FALL + SFX.FIRE) end
     for i = 1, #wheels, 3 do Explode(wheels[i], SFX.FALL + SFX.SMOKE) end
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

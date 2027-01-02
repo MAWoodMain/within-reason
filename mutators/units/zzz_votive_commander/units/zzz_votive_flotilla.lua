@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_votive_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local ships = {}
 
 local function hull(id, role, volume, metal, energy, build, hp, speed, turn, sight, sonar)
@@ -21,15 +22,8 @@ local function hull(id, role, volume, metal, energy, build, hp, speed, turn, sig
         sfxtypes = { explosiongenerators = { "custom:waterwake-small" } },
         explodeas = "mediumExplosionGeneric", selfdestructas = "mediumExplosionGenericSelfd",
         sounds = { canceldestruct = "cancel2", underattack = "warning1" },
-        corpse = "HEAP",
-        featuredefs = {
-            heap = {
-                blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-                footprintx = size, footprintz = size, height = 4, object = "Units/arm3X3F.s3o",
-                damage = math.floor(hp / 4), metal = math.floor(metal * 0.35),
-            },
-        },
     }
+    wrecks.attach(ship, { sea = true })
     ships[key] = ship
     return ship
 end

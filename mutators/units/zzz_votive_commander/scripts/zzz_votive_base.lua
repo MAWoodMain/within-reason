@@ -14,8 +14,11 @@ function script.Create()
     script.Activate()
 end
 
-function script.Killed()
+local hasHeap = FeatureDefNames[UnitDefs[unitDefID].name .. "_heap"] ~= nil
+
+function script.Killed(recentDamage, maxHealth)
     if rotor then Explode(rotor, SFX.FALL + SFX.FIRE) end
     Explode(base, SFX.SHATTER)
-    return 0
+    if hasHeap and recentDamage and maxHealth and recentDamage > maxHealth * 0.5 then return 2 end
+    return 1
 end

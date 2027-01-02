@@ -79,10 +79,10 @@ for i = 1, #definition.weapons do
     end
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     for _, mount in ipairs(mounts) do
         Explode(mount, SFX.FALL + SFX.FIRE)
     end
     Explode(base, SFX.SHATTER)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

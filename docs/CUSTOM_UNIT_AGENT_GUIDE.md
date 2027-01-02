@@ -270,12 +270,42 @@ BAR runs `gamedata/unitdefs_post.lua` on every loaded UnitDef. To avoid load-tim
 
 ### LUS Script (`scripts/<id>.lua`) Rules
 - Every `piece("name")` call **must** match an exact lowercase piece name in your `.s3o` (or `.dae`) hierarchy.
-- Implement `script.Create()`, `script.Killed(recentDamage, maxHealth)` (return `0` if no custom corpse, or `1`/`2`/`3` if you define `featuredefs`), and for each weapon `N`:
+- Implement `script.Create()`, `script.Killed(recentDamage, maxHealth)` (see [Wreckages (`corpse`, `featuredefs`, and `script.Killed`)](#wreckages-corpse-featuredefs-and-scriptkilled) below — do **not** blindly return `0` on wreckable ground/naval units or buildings), and for each weapon `N`:
   - `script.AimFromWeaponN()` (returns turret/pivot piece)
   - `script.QueryWeaponN()` (returns muzzle/flare piece)
   - `script.AimWeaponN(heading, pitch)` (uses `Signal`/`SetSignalMask`, turns pieces, calls `WaitForTurn`, returns `true`)
   - `script.FireWeaponN()` or `script.ShotN()` (recoil / alternating barrel toggle)
 - **Reading custom options in LUS:** Any option with `effect: { kind: "customparam", param: "foo" }` is available via `UnitDefs[unitDefID].customParams.foo`.
+
+### Wreckages (`corpse`, `featuredefs`, and `script.Killed`)
+In stock BAR, reclaimable wreckages are a core part of combat economy and resurrection gameplay. Every custom unit and building must match stock BAR's wreckage rules:
+- **Which units MUST leave wreckages:** All non-aircraft mobile units (bots, vehicles, hovers, ships, submarines, commanders, experimentals) and all buildings (factories, extractors, energy generators, T2+ energy converters, storage, radars, jammers, shields, defenses, superweapons).
+- **Intentional no-wreck exceptions (omit `corpse` and return `0`):** Aircraft (`canfly = true`), stationary nano build turrets (`isnanoturret = true`), T1 energy converters (`armmakr`/`armfmkr` equivalents costing ~1 metal), kamikaze/suicide units, mines, decoys, volatile Moho geothermal plants, and floating dragon's teeth.
+- **Define BOTH `dead` and `heap` (never `HEAP`-only):**
+  - BAR's post-processing scales `_dead` corpses to **60% of `metalcost`** (and keeps them resurrectable by default) while clamping `_heap` features to **25% of `metalcost`** and `resurrectable = 0`. Using `corpse = "HEAP"` alone silently cuts reclaim metal by more than half and disables resurrection even if you specify a higher `metal` value in Lua.
+  - Set `corpse = "DEAD"` with `featuredefs.dead` (`category = "corpses"`, `featuredead = "HEAP"`, `reclaimable = true`, `damage = floor(health * 0.6)`, `metal = floor(metalcost * 0.6)`) and `featuredefs.heap` (`blocking = false`, `category = "heaps"`, `reclaimable = true`, `resurrectable = 0`, `damage = floor(health * 0.3)`, `metal = floor(metalcost * 0.25)`).
+  - For units without custom wrecked `.s3o` meshes, use BAR's footprint-sized rubble models (`Units/arm1x1a.s3o`..`Units/arm7x7a.s3o` for `dead`, `Units/arm1x1b.s3o`..`Units/arm7x7d.s3o` for `heap`, clamped to `1..7`).
+  - Set `dead.blocking = false` (and `height = 4`) on naval, submarine, floating, hover, and amphibious units so sunken wrecks do not block pathing; keep `blocking = true` and `height = 20` on dry-land structures and ground units.
+  - For walls with `customparams.objectify = true`, set `corpse = "ROCKTEETH"` with a `rockteeth` heap (`blocking = false`, `metal = 2`, `object = "Units/arm1x1b.s3o"`, `resurrectable = 0`) matching `armdrag`.
+- **Match `script.Killed(recentDamage, maxHealth)` to the defined corpses:**
+  - Return `1` for normal kills (`dead`) and `2` only on overkill (`recentDamage > maxHealth * 0.5`) **when a `_heap` feature actually exists**. Returning `2` on a unit that only defines `dead` (such as commanders, walls, or inherited stock units like `armjamt`, `armfrad`, `armason`, `armsy`, `armasy`, `armcs`, `armacsub`) spawns **no wreckage at all**.
+  - Safe shared-script pattern:
+    ```lua
+    local def = UnitDefs[unitDefID]
+    local hasWreck = def.wreckName and def.wreckName ~= ""
+    local hasHeap = FeatureDefNames[def.name .. "_heap"] ~= nil
+
+    function script.Killed(recentDamage, maxHealth)
+        -- Explode pieces...
+        if not hasWreck then return 0 end
+        if hasHeap and recentDamage and maxHealth and recentDamage > maxHealth * 0.5 then
+            return 2
+        end
+        return 1
+    end
+    ```
+  - Standalone `mutators/units/<unit_id>/` packs must define `corpse` and `featuredefs` inline (do not `VFS.Include` a helper from another unit pack).
+  - For T2+ energy converters using the shared COB script (`build_converter_cob()`), setting `corpse = "DEAD"` and `featuredefs` is enough — COB's `Killed` spawns `dead` automatically, while T1 converters with `corpse = nil` spawn nothing.
 
 ### Custom Abilities & LuaRules Gadgets (Optional)
 If your unit has a special mechanic (aura, blink, shield burst, passive regen, summon):
@@ -446,6 +476,7 @@ This runs stock `spring-headless` strictly inside `.test-sandbox/` (your real BA
 - `VERIFY_UNITDEF_OK` — BAR's `unitdefs_post.lua` loaded your UnitDef cleanly and applied `barcu_<id>_health_mult=1.5` scaling (when declared)
 - `VERIFY_SPAWN_OK` — `Spring.CreateUnit` spawned your unit/building and stepped 30 frames with zero LUS/COB/model/texture errors
 - `VERIFY_BUILDOPTS_OK` — `GG.DynamicBuildOptions` registered the build button on your configured builder (`Spring.FindUnitCmdDesc`)
+- **Wreckage check:** When verifying in Recoil, kill the unit/building with both normal damage (≤ 50% recent damage) and overkill (> 50% recent damage) and confirm that every wreckable unit spawns its expected `_dead` (60% metal) and `_heap` (25% metal) feature, while aircraft, nanos, T1 converters, kamikaze units, and decoys leave none.
 
 *(If BAR is not installed on your machine, omit `--require-engine`; the script runs static validation and skips the engine phase cleanly.)*
 

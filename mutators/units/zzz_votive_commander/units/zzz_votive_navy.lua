@@ -1,4 +1,5 @@
-return {
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
+local defs = {
     zzz_votive_cutter = {
         objectname = "zzz_votive_cutter.s3o", buildpic = "zzz_votive_cutter.png",
         script = "zzz_votive_navy.lua",
@@ -54,3 +55,6 @@ return {
         weapons = { { def = "SOUNDING", onlytargetcategory = "NOTHOVER", badtargetcategory = "NOTSUB" } },
     },
 }
+wrecks.attach(defs.zzz_votive_cutter, { sea = true })
+wrecks.attach(defs.zzz_votive_diver, { sea = true })
+return defs

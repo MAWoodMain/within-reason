@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_votive_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local factories = {}
 
 local function factory(name, tier, domain, size, height, health, metal, energy, time, rate)
@@ -33,6 +34,7 @@ local function factory(name, tier, domain, size, height, health, metal, energy, 
         },
         sounds = { underattack = "warning1" },
     }
+    wrecks.attach(factories[id], { sea = sea })
 end
 
 factory("chapel", 1, "land", 6, 56, 2900, 500, 950, 5000, 150)

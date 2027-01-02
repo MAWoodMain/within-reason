@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_votive_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local fleet = {}
 
 local function vessel(name, group, size, unit)
@@ -23,14 +24,7 @@ local function vessel(name, group, size, unit)
     unit.selfdestructas = sub and "smallExplosionGenericSelfd-uw" or "mediumExplosionGenericSelfd"
     unit.sfxtypes = { explosiongenerators = { sub and "custom:subbubbles" or "custom:waterwake-small" } }
     unit.sounds = { canceldestruct = "cancel2", underattack = "warning1" }
-    unit.corpse = "HEAP"
-    unit.featuredefs = {
-        heap = {
-            blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-            footprintx = size, footprintz = size, height = 4, object = "Units/arm3X3F.s3o",
-            damage = math.floor(unit.health / 4), metal = math.floor(unit.metalcost * 0.35),
-        },
-    }
+    wrecks.attach(unit, { sea = true })
     fleet[id] = unit
     return unit
 end

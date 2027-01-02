@@ -115,8 +115,8 @@ function script.Shot1()
     active = active % #flares + 1
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(torso, SFX.SHATTER)
     for _, gun in ipairs(guns) do Explode(gun, SFX.FALL + SFX.SMOKE) end
-    return 1
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

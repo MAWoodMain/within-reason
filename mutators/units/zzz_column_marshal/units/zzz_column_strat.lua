@@ -1,5 +1,6 @@
 -- Derive the mechanics from the installed game to stay in sync with the
 -- shield, stockpile and energy conversion gadgets on the host's BAR build.
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local defs = {}
 local function structure(name, path, source, scriptName, size, tier)
     local id = "zzz_column_strat_" .. name
@@ -11,6 +12,7 @@ local function structure(name, path, source, scriptName, size, tier)
     def.collisionvolumescales = size
     def.collisionvolumeoffsets = "0 0 0"
     def.corpse, def.featuredefs = nil, nil
+    if source ~= "armmakr" then wrecks.attach(def) end
     local cp = def.customparams
     cp.techlevel, cp.model_author = tier, "Dust Column"
     cp.normaltex, cp.subfolder = nil, nil

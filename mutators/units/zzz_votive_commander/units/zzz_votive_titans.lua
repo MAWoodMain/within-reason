@@ -1,4 +1,5 @@
 -- The Forge fields mobile specialist batteries. Basilica engines need escorts and spotters.
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 
 local function battery(name, unit, weapon, tubes, traverse, recoil)
@@ -23,14 +24,7 @@ local function battery(name, unit, weapon, tubes, traverse, recoil)
     unit.explodeas = tier == 2 and "mediumExplosionGeneric" or "explosiont3xl"
     unit.selfdestructas = tier == 2 and "mediumExplosionGenericSelfd" or "explosiont3xxl"
     unit.sounds = { canceldestruct = "cancel2", underattack = "warning1" }
-    unit.corpse = "HEAP"
-    unit.featuredefs = {
-        heap = {
-            blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-            footprintx = size, footprintz = size, height = 6, object = "Units/arm3X3F.s3o",
-            damage = math.floor(unit.health / 4), metal = math.floor(unit.metalcost * 0.35),
-        }
-    }
+    wrecks.attach(unit)
     weapon.turret, weapon.noselfdamage, weapon.cratermult = true, true, 0
     unit.nochasecategory = aa and "NOTAIR" or "VTOL"
     unit.weapondefs = { main = weapon }

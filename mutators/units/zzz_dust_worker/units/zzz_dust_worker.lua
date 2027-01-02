@@ -16,5 +16,18 @@ return {
     builder=true, canassist=true, canrepair=true, canreclaim=true,
     workertime=55, builddistance=125, terraformSpeed=300,
     buildoptions={"armmex","armsolar","armwin","armmakr","armlab","armvp","armllt","armrad","armdrag"},
+    corpse="DEAD",
+    featuredefs={
+      dead={
+        blocking=true, category="corpses", damage=144, featuredead="HEAP",
+        footprintx=2, footprintz=2, height=20, metal=45,
+        object="Units/arm2x2a.s3o", reclaimable=true,
+      },
+      heap={
+        blocking=false, category="heaps", damage=72,
+        footprintx=2, footprintz=2, height=4, metal=18,
+        object="Units/arm2x2f.s3o", reclaimable=true, resurrectable=0,
+      },
+    },
   },
 }

@@ -25,5 +25,18 @@ return {
       },
     },
     weapons={{def="MAIN", onlytargetcategory="NOTSUB"}},
+    corpse="DEAD",
+    featuredefs={
+      dead={
+        blocking=true, category="corpses", damage=630, featuredead="HEAP",
+        footprintx=3, footprintz=3, height=20, metal=144,
+        object="Units/arm3x3a.s3o", reclaimable=true,
+      },
+      heap={
+        blocking=false, category="heaps", damage=315,
+        footprintx=3, footprintz=3, height=4, metal=60,
+        object="Units/arm3x3f.s3o", reclaimable=true, resurrectable=0,
+      },
+    },
   },
 }

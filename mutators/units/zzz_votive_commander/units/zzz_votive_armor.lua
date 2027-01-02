@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_votive_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 
 local function vehicle(name, group, unit)
@@ -21,15 +22,7 @@ local function vehicle(name, group, unit)
     unit.explodeas = scout and "smallExplosionGeneric" or "mediumExplosionGeneric"
     unit.selfdestructas = unit.explodeas .. "Selfd"
     unit.sounds = { canceldestruct = "cancel2", underattack = "warning1" }
-    unit.corpse = "HEAP"
-    unit.featuredefs = {
-        heap = {
-            blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-            footprintx = size, footprintz = size, height = 4,
-            object = scout and "Units/arm2X2F.s3o" or "Units/arm3X3F.s3o",
-            damage = math.floor(unit.health / 4), metal = math.floor(unit.metalcost * 0.35),
-        },
-    }
+    wrecks.attach(unit)
     defs[id] = unit
     return unit
 end

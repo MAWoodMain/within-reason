@@ -1,6 +1,7 @@
 -- Preserve BAR's commander weapons and game-end semantics. VFS.Include
 -- returns fresh tables so stock players and standalone Workers are untouched.
 local plans = VFS.Include("gamedata/zzz_column_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local defs = {
     zzz_column_marshal = {
         script = "zzz_column_marshal.lua",
@@ -39,4 +40,5 @@ commander.spawnpad_unit = nil
 commander.wr_faction = "Dust Column"
 inherit("zzz_column_worker", "zzz_dust_worker")
 inherit("zzz_column_engineer", "zzz_dust_worker").techlevel = 2
+wrecks.attach(defs.zzz_column_engineer)
 return defs

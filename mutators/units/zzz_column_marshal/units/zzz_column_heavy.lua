@@ -1,4 +1,5 @@
 -- Dust Column heavy yard. Ground-only big guns depend on the Skywarden for cover.
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local units = {}
 local function rig(name, size, metal, energy, work, hp, speed, turn, sight, volume, offset)
     local id = "zzz_column_heavy_" .. name
@@ -16,6 +17,7 @@ local function rig(name, size, metal, energy, work, hp, speed, turn, sight, volu
         customparams = { techlevel = 3, unitgroup = "weapon", model_author = "Dust Column" },
         sounds = { underattack = "warning1", canceldestruct = "cancel2" },
     }
+    wrecks.attach(unit)
     units[id] = unit
     return unit
 end

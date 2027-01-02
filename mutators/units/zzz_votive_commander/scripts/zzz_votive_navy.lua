@@ -54,8 +54,8 @@ function script.Shot1()
     nextTube = nextTube % #tubes + 1
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(turret, SFX.FALL)
     Explode(base, SFX.SHATTER)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

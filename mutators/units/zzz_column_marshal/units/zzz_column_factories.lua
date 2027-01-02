@@ -1,3 +1,4 @@
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local defs = {}
 
 local function factory(name, tier, domain, size, height, health, metal, energy, time, rate, roster)
@@ -32,6 +33,7 @@ local function factory(name, tier, domain, size, height, health, metal, energy, 
         buildoptions = roster,
         sounds = { select = {"labsel1"}, underattack = "warning1" },
     }
+    wrecks.attach(defs[id], { sea = sea })
 end
 
 factory("barracks", 1, "land", 6, 40, 2900, 500, 950, 5000, 150, {

@@ -1,3 +1,4 @@
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local industry = {}
 local prefix = "zzz_votive_"
 
@@ -14,6 +15,7 @@ local function building(name, group, size, volume, cost, energy, time, health)
         customparams = { unitgroup = group, techlevel = 1, model_author = "The Order of the Last Toll" },
         sounds = { canceldestruct = "cancel2", underattack = "warning1" },
     }
+    wrecks.attach(unit)
     industry[id] = unit
     return unit
 end
@@ -28,6 +30,7 @@ vault.collisionvolumetype = "Box"
 vault.metalstorage, vault.energystorage = 1500, 4000
 
 local scribe = building("scribe", "builder", 3, "30 33 30", 230, 3100, 5150, 530)
+scribe.corpse, scribe.featuredefs = nil, nil
 -- A stationary constructor needs the NANO movement class and no factory yard.
 scribe.script, scribe.yardmap = prefix .. "industry.lua", nil
 scribe.movementclass, scribe.maxdec, scribe.turnrate = "NANO", 4.5, 1
@@ -44,6 +47,7 @@ local function press(name, stock, tier, volume)
     unit.objectname, unit.buildpic, unit.script = id .. ".s3o", id .. ".png", prefix .. "press.cob"
     unit.collisionvolumetype, unit.collisionvolumescales, unit.collisionvolumeoffsets = "Box", volume, "0 0 0"
     unit.corpse, unit.featuredefs = nil, nil
+    if stock ~= "armmakr" then wrecks.attach(unit) end
     local cp = unit.customparams
     cp.techlevel, cp.unitgroup, cp.model_author = tier, "metal", "The Order of the Last Toll"
     cp.normaltex, cp.subfolder = nil, nil

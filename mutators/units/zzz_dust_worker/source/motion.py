@@ -202,11 +202,14 @@ function script.Shot1()
         if k == 10:
             lua += '    StartThread(Reload,piece("rocket"..(nextPort-1)))\n'
         lua += "    nextPort = nextPort % #ports + 1\nend\n"
-    lua += "function script.Killed()\n"
+    kamikaze = k in (4, 12)
+    lua += "function script.Killed()\n" if kamikaze else "function script.Killed(recentDamage, maxHealth)\n"
     if not foot:
         lua += "    for i=1,#wheels,3 do Explode(wheels[i],SFX.FALL + SFX.SMOKE) end\n"
         if armed:
             lua += "    Explode(turret,SFX.FALL + SFX.FIRE)\n"
     else:
         lua += "    Explode(walkers[1].body,SFX.SHATTER)\n"
-    return lua + "    return 0\nend\n"
+    if kamikaze:
+        return lua + "    return 0\nend\n"
+    return lua + "    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1\nend\n"

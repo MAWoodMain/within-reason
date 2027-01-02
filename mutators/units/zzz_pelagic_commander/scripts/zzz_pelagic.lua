@@ -259,12 +259,16 @@ function script.Shot(num)
     StartThread(recoil, num == 3 and 3 or kick)
 end
 
-function script.Killed()
+local hasHeap = FeatureDefNames[def.name .. "_heap"] ~= nil
+
+function script.Killed(recentDamage, maxHealth)
     if p.turret then Explode(p.turret, SFX.FALL + SFX.FIRE) end
     if p.rotor then Explode(p.rotor, SFX.FALL + SFX.SMOKE) end
     if p.leg1 then
         Explode(p.leg1, SFX.FALL + SFX.SMOKE)
         Explode(p.leg4, SFX.FALL)
     end
-    return def.wreckName and def.wreckName ~= "" and 1 or 0
+    if not (def.wreckName and def.wreckName ~= "") then return 0 end
+    if hasHeap and recentDamage and maxHealth and recentDamage > maxHealth * 0.5 then return 2 end
+    return 1
 end

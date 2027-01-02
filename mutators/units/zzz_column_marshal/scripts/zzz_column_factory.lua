@@ -20,7 +20,7 @@ function script.Deactivate()
     Spin(radar, y_axis, 1.1, 0.6)
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(radar, SFX.FALL + SFX.SMOKE)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

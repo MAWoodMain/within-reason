@@ -65,10 +65,10 @@ function script.Shot1()
     StartThread(Kick)
     nextPort = nextPort % #ports + 1
 end
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     for i=1,#wheels,3 do Explode(wheels[i],SFX.FALL + SFX.SMOKE) end
     Explode(turret,SFX.FALL + SFX.FIRE)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end
 
 script.AimFromWeapon2=script.AimFromWeapon1

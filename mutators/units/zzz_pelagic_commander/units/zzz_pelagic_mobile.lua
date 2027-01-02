@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_pelagic_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_pelagic_wrecks.lua")
 local defs = {}
 
 local function hull(name, tier, group, size, dimensions, metal, energy, time, hp, speed, sight)
@@ -41,14 +42,7 @@ local function crawler(name, tier, group, class, dimensions, metal, energy, time
     unit.turnrate, unit.turninplace, unit.turninplaceanglelimit = turn, true, 90
     unit.maxacc, unit.maxdec = speed / 800, speed / 325
     unit.sonardistance = sight
-    unit.corpse = "HEAP"
-    unit.featuredefs = {
-        heap = {
-            blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-            footprintx = size, footprintz = size, height = 5, object = "Units/arm3X3F.s3o",
-            damage = math.floor(hp / 4), metal = math.floor(metal * 0.35),
-        },
-    }
+    wrecks.attach(unit)
     return unit
 end
 
@@ -174,6 +168,7 @@ local function submarine(name, dimensions, metal, energy, time, hp, speed, sight
 end
 
 local angler = submarine("angler", "28 22 64", 650, 9700, 12400, 1220, 71, 455)
+wrecks.attach(angler, { sea = true })
 angler.stealth, angler.sonarstealth = true, true
 torpedo(angler, 485, 2.6, 260)
 angler.nochasecategory = "VTOL HOVER"
@@ -191,6 +186,7 @@ shelf.customparams.armordef = "hvyboats"
 shelf.sonardistance, shelf.radardistance = 810, 1650
 shelf.workertime, shelf.builddistance, shelf.energystorage = 650, 345, 1500
 shelf.canattack = true
+wrecks.attach(shelf, { sea = true })
 local flak = missiles(shelf, 860, 2.4, 165)
 flak.burst, flak.burstrate = 3, 0.14
 

@@ -1,4 +1,5 @@
 -- Shared chassis defaults. Each roster gets an independent set of definitions.
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 
 local function infantry(name, tier, group, unit)
@@ -18,16 +19,8 @@ local function infantry(name, tier, group, unit)
     unit.explodeas = tier == 1 and "smallExplosionGeneric" or "mediumExplosionGeneric"
     unit.selfdestructas = unit.explodeas .. "Selfd"
     unit.sounds = { canceldestruct = "cancel2", underattack = "warning1" }
-    -- Ruined suits leave scrap that a Deacon can reclaim between assaults.
-    unit.corpse = "HEAP"
-    unit.featuredefs = {
-        heap = {
-            blocking = false, category = "heaps", reclaimable = true, resurrectable = 0,
-            footprintx = size, footprintz = size, height = 4,
-            object = tier == 1 and "Units/arm2X2F.s3o" or "Units/arm3X3F.s3o",
-            damage = math.floor(unit.health / 4), metal = math.floor(unit.metalcost * 0.35),
-        },
-    }
+    -- Ruined suits leave standard BAR wreckage and scrap for reclaiming or resurrection.
+    wrecks.attach(unit)
     defs[id] = unit
     return unit
 end

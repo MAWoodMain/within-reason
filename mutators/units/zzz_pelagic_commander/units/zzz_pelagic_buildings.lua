@@ -1,4 +1,5 @@
 local plans = VFS.Include("gamedata/zzz_pelagic_plans.lua")
+local wrecks = VFS.Include("gamedata/zzz_pelagic_wrecks.lua")
 local defs = {}
 local prefix = "zzz_pelagic_"
 
@@ -19,6 +20,7 @@ local function site(key, group, tier, size, width, height, metal, energy, time, 
         customparams = { unitgroup = group, techlevel = tier, model_author = "The Pelagic Assembly" },
         sounds = { select = { prefix .. "select" }, canceldestruct = "cancel2", underattack = "warning1" },
     }
+    wrecks.attach(unit)
     defs[id] = unit
     return unit
 end
@@ -53,6 +55,7 @@ tide.category, tide.maxwaterdepth = nil, nil
 tide.floater, tide.waterline, tide.levelground = true, 8, false
 tide.yardmap = "www www www"
 tide.minwaterdepth, tide.tidalgenerator, tide.energystorage = 12, 1, 75
+wrecks.attach(tide, { sea = true })
 
 local fusion = site("fusion", "energy", 2, 6, 87, 70, 4550, 28000, 72000, 4700)
 fusion.energymake, fusion.energystorage = 1000, 3000
@@ -73,11 +76,13 @@ local function converter(key, source, tier, size, width, height)
     unit.customparams.energyconv_capacity = stock.customparams.energyconv_capacity
     unit.customparams.energyconv_efficiency = stock.customparams.energyconv_efficiency
     unit.customparams.removestop, unit.customparams.removewait = true, true
+    if source == "armmakr" then unit.corpse, unit.featuredefs = nil, nil end
 end
 converter("converter", "armmakr", 1, 3, 41, 35)
 converter("refinery", "armmmkr", 2, 4, 56, 45)
 
 local nano = site("nano", "builder", 1, 3, 38, 36, 245, 3300, 5300, 610)
+nano.corpse, nano.featuredefs = nil, nil
 nano.movementclass, nano.yardmap, nano.maxdec, nano.turnrate = "NANO", nil, 4.5, 1
 nano.maxacc, nano.upright, nano.canmove = 0, true, false
 nano.builder, nano.canassist, nano.canrepair, nano.canreclaim = true, true, true, true

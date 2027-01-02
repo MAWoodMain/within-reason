@@ -1,5 +1,6 @@
 -- Private Dust Column structures. Each entry gets independent customparams
 -- and weapon tables so BAR can postprocess names and damage safely.
+local wrecks = VFS.Include("gamedata/zzz_column_wrecks.lua")
 local defs = {}
 local prefix = "zzz_column_base_"
 
@@ -23,6 +24,7 @@ local function site(key, tier, group, metal, energy, time, hp, size, width, heig
     else
         u.maxwaterdepth = 0
     end
+    wrecks.attach(u, { sea = depth ~= nil })
     defs[id] = u
     return u
 end
@@ -89,8 +91,10 @@ wall.blocking, wall.crushresistance, wall.collisionvolumetype = true, 250, "Box"
 wall.levelground, wall.maxslope, wall.repairable, wall.sightdistance = false, 60, false, 1
 wall.yardmap, wall.explodeas, wall.selfdestructas = "ffff", "WallExplosionMetal", "WallExplosionMetal"
 wall.customparams.objectify, wall.customparams.paralyzemultiplier = true, 0
+wrecks.wall(wall)
 
 local nano = site("nano", 1, "builder", 230, 3100, 5150, 530, 3, 33, 32)
+nano.corpse, nano.featuredefs = nil, nil
 nano.script, nano.customparams.isnanoturret = prefix .. "nano.lua", true
 -- A stationary builder needs NANO and no yardmap or the engine treats it as a factory.
 nano.movementclass, nano.yardmap, nano.canmove = "NANO", nil, false

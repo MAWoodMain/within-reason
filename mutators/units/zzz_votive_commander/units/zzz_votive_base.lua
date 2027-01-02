@@ -1,3 +1,4 @@
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 local prefix = "zzz_votive_"
 
@@ -15,6 +16,7 @@ local function site(key, group, tier, size, volume, metal, energy, time, hp)
         customparams = { unitgroup = group, techlevel = tier, model_author = "The Order of the Last Toll" },
         sounds = { canceldestruct = "cancel2", underattack = "warning1" },
     }
+    wrecks.attach(unit)
     defs[id] = unit
     return unit
 end
@@ -50,6 +52,7 @@ tide.collisionvolumetype, tide.collisionvolumeoffsets = "Box", "0 -8 0"
 tide.yardmap = "www www www"
 tide.tidalgenerator, tide.energystorage = 1, 100
 tide.customparams.rotorrate = 1.4
+wrecks.attach(tide, { sea = true })
 
 local reactor = site("reactor", "energy", 2, 6, "82 52 82", 2700, 15000, 45000, 3400)
 reactor.energymake, reactor.energystorage = 600, 3000

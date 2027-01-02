@@ -56,8 +56,14 @@ function script.Shot1()
     end
 end
 
-function script.Killed()
+local def = UnitDefs[unitDefID]
+local hasWreck = def.wreckName and def.wreckName ~= ""
+local hasHeap = FeatureDefNames[def.name .. "_heap"] ~= nil
+
+function script.Killed(recentDamage, maxHealth)
     Explode(turret, SFX.FALL + SFX.FIRE)
     Explode(base, SFX.SHATTER)
-    return 0
+    if not hasWreck then return 0 end
+    if hasHeap and recentDamage and maxHealth and recentDamage > maxHealth * 0.5 then return 2 end
+    return 1
 end

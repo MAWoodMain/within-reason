@@ -1,4 +1,5 @@
 -- Offshore platforms float at y=0 except for the seabed storage drum.
+local wrecks = VFS.Include("gamedata/zzz_votive_wrecks.lua")
 local defs = {}
 local prefix = "zzz_votive_"
 
@@ -16,6 +17,7 @@ local function station(key, group, tier, size, depth, volume, metal, energy, tim
         customparams = { unitgroup = group, techlevel = tier, model_author = "The Order of the Last Toll" },
         sounds = { canceldestruct = "cancel2", underattack = "warning1" },
     }
+    wrecks.attach(unit, { sea = true })
     defs[id] = unit
     return unit
 end
@@ -34,6 +36,7 @@ font.yardmap, font.maxslope = string.rep("o", 16), 20
 font.metalstorage, font.energystorage = 1500, 5000
 
 local anchor = station("anchor", "builder", 1, 3, 12, "36 42 36", 235, 3200, 5300, 575)
+anchor.corpse, anchor.featuredefs = nil, nil
 anchor.script, anchor.customparams.isnanoturret = prefix .. "coast.lua", true
 -- A yardmap would classify this stationary builder as a production facility.
 anchor.yardmap, anchor.movementclass, anchor.canmove = nil, "NANO", false

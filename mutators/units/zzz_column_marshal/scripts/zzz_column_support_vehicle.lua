@@ -104,9 +104,9 @@ else
     function script.Create() end
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(equipment, SFX.FALL + SFX.FIRE)
     Explode(wheels[1], SFX.FALL)
     Explode(wheels[#wheels], SFX.FALL)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end

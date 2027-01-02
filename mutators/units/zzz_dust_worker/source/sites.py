@@ -173,7 +173,9 @@ function script.Shot1()
     StartThread(Kick,tubes[nextGun])
     nextGun=nextGun%3+1
 end
-function script.Killed() return 0 end
+function script.Killed(recentDamage, maxHealth)
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
+end
 """
 salvo = """
 local index, rack, ports = 1, {}, {}
@@ -191,7 +193,9 @@ function script.Shot1()
     StartThread(Reload,rack[index])
     index=index%9+1
 end
-function script.Killed() return 0 end
+function script.Killed(recentDamage, maxHealth)
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
+end
 """
 
 

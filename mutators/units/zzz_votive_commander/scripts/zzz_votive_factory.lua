@@ -38,7 +38,7 @@ function script.Deactivate()
     Turn(bell, x_axis, 0, 0.8)
 end
 
-function script.Killed()
+function script.Killed(recentDamage, maxHealth)
     Explode(bell, SFX.FALL + SFX.SMOKE)
-    return 0
+    return recentDamage and maxHealth and recentDamage > maxHealth * 0.5 and 2 or 1
 end
