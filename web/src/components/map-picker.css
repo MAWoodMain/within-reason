@@ -45,12 +45,32 @@
   min-width: 165px;
 }
 
+.map-picker-custom-details {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0.4rem 0.6rem;
+  background: var(--bg-input);
+}
+
+.map-picker-custom-summary {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.map-picker-custom-summary:hover {
+  color: var(--text);
+}
+
 .map-picker-custom-form {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
   flex-shrink: 0;
+  margin-top: 0.45rem;
 }
 
 .map-picker-custom-form .input {

@@ -23,6 +23,7 @@
       "main.cjs",
       "preload.cjs",
       "lib/**/*",
+      "fonts/**/*",
       "index.html",
       "home.css",
       "home.js",

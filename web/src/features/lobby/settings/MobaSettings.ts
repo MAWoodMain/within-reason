@@ -1,17 +1,35 @@
 import { type RoomState } from '@within-reason/shared';
 import { isModOptionBoolTrue, MOBA_MATCH_SETTINGS_SCHEMA, type MobaMatchSettingSchema } from '../../../customLobbyLogic.js';
 import { clearChildren, el } from '../../../dom.js';
+import { captureFocus, restoreFocus } from '../focusGuard.js';
 import { isMatchStatusActive } from '../../../rosterLogic.js';
 import type { ModOptionsPanelProps, ScheduleOptionUpdate } from './actions.js';
 import type { CustomUnitsPanel } from './CustomUnitsPanel.js';
 
 export class MobaSettings {
+  private confirmingReset = false;
+  private resetConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private latestArgs: { state: RoomState; canEdit: boolean } | null = null;
+
   constructor(
     private readonly root: HTMLElement,
     private readonly props: ModOptionsPanelProps,
     private readonly units: CustomUnitsPanel,
     private readonly scheduleOptionUpdate: ScheduleOptionUpdate,
   ) {}
+
+  private clearResetConfirm(): void {
+    this.confirmingReset = false;
+    if (this.resetConfirmTimer !== null) {
+      clearTimeout(this.resetConfirmTimer);
+      this.resetConfirmTimer = null;
+    }
+  }
+
+  destroy(): void {
+    this.clearResetConfirm();
+    this.latestArgs = null;
+  }
 
   private isMobaSettingModified(
     setting: MobaMatchSettingSchema,
@@ -33,12 +51,17 @@ export class MobaSettings {
   }
 
   render(state: RoomState, canEdit: boolean): void {
+    const focusSnap = captureFocus(this.root);
+    this.latestArgs = { state, canEdit };
     const custom = state.customLobby!;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
     const modifiedCount = MOBA_MATCH_SETTINGS_SCHEMA.filter((s) =>
       this.isMobaSettingModified(s, modOptions),
     ).length;
+    if (locked || modifiedCount === 0) {
+      this.clearResetConfirm();
+    }
 
     clearChildren(this.root);
 
@@ -49,19 +72,55 @@ export class MobaSettings {
 
     const headerActions = el('div', { className: 'moba-settings-header-actions' });
     if (!locked && modifiedCount > 0) {
-      const resetBtn = el('button', {
-        className: 'btn btn-ghost btn-xs',
-        text: 'Reset Defaults',
-        attrs: { type: 'button' },
-      });
-      resetBtn.addEventListener('click', () => {
-        const updates: Record<string, string | null> = {};
-        for (const s of MOBA_MATCH_SETTINGS_SCHEMA) {
-          updates[s.key] = null;
-        }
-        this.props.onSetModOptions({ updates });
-      });
-      headerActions.append(resetBtn);
+      if (this.confirmingReset) {
+        const confirmResetBtn = el('button', {
+          className: 'btn btn-danger btn-xs moba-reset-confirm-btn',
+          text: 'Confirm reset?',
+          attrs: { type: 'button', 'data-focus-key': 'moba-reset-confirm' },
+        });
+        confirmResetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          const updates: Record<string, string | null> = {};
+          for (const s of MOBA_MATCH_SETTINGS_SCHEMA) {
+            updates[s.key] = null;
+          }
+          this.props.onSetModOptions({ updates });
+        });
+        const cancelResetBtn = el('button', {
+          className: 'btn btn-ghost btn-xs moba-reset-cancel-btn',
+          text: 'Cancel',
+          attrs: { type: 'button', 'data-focus-key': 'moba-reset-cancel' },
+        });
+        cancelResetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          if (this.latestArgs) {
+            this.render(this.latestArgs.state, this.latestArgs.canEdit);
+          }
+        });
+        headerActions.append(
+          el('span', { className: 'inline-confirm-group' }, confirmResetBtn, cancelResetBtn),
+        );
+      } else {
+        const resetBtn = el('button', {
+          className: 'btn btn-ghost btn-xs moba-reset-defaults-btn',
+          text: 'Reset Defaults',
+          attrs: { type: 'button', 'data-focus-key': 'moba-reset-defaults' },
+        });
+        resetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          this.confirmingReset = true;
+          this.resetConfirmTimer = setTimeout(() => {
+            this.clearResetConfirm();
+            if (this.latestArgs) {
+              this.render(this.latestArgs.state, this.latestArgs.canEdit);
+            }
+          }, 10_000);
+          if (this.latestArgs) {
+            this.render(this.latestArgs.state, this.latestArgs.canEdit);
+          }
+        });
+        headerActions.append(resetBtn);
+      }
     }
 
     const header = el(
@@ -79,6 +138,12 @@ export class MobaSettings {
           className: `meta-chip modopt-summary-count ${modifiedCount > 0 ? 'chip-preset is-modified' : 'is-subtle'}`,
           text: modifiedCount > 0 ? `${modifiedCount} Modified` : 'Classic Defaults',
         }),
+        !canEdit
+          ? el('span', {
+              className: 'meta-chip view-only-badge',
+              text: 'View only · Host controls rules',
+            })
+          : null,
       ),
       headerActions,
     );
@@ -102,6 +167,7 @@ export class MobaSettings {
     }
 
     this.root.append(panel);
+    restoreFocus(this.root, focusSnap);
 
     this.units.renderCustomUnitsModal();
   }

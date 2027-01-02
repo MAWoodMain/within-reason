@@ -78,7 +78,7 @@ function run(binary, args, input = '', started = () => {}, engine) {
         // The launch descriptor returned HTTP 426. Never display server text or
         // interpret a running engine's process exit status as a client update.
         if (args[0] === 'join' && !ready && code === 42) {
-          return reject(Error('This room needs a newer Within Reason Desktop. Open Settings → Desktop → Check now, install the update, then rejoin. If updates are unavailable, install the latest Desktop from the lobby.'));
+          return reject(Error('This room needs a newer Within Reason Desktop. Open Settings → Updates & Desktop → Check now, install the update, then rejoin. If updates are unavailable in this build, open the server in your regular web browser to download the latest Desktop.'));
         }
         if (args[0] === 'desktop-cleanup') return reject(new Error('Desktop could not remove the lightweight launcher. Close it and restart Desktop.'));
         if (args[0].startsWith('lan-')) return reject(new Error('LAN connection failed. Check the local subnet, game content and UDP port 28452.'));

@@ -46,10 +46,8 @@ it('shows draining capacity and saves changes and resets with the displayed revi
   }
 });
 
-it('confirms rollback and submits only the displayed revision and action', async () => {
-  createFakeDom();
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  vi.stubGlobal('window', { confirm });
+it('confirms rollback via accessible modal and submits only the displayed revision and action', async () => {
+  const { body } = createFakeDom();
   const writes: unknown[] = [];
   const defaults = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60 };
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url, init) => {
@@ -76,10 +74,45 @@ it('confirms rollback and submits only the displayed revision and action', async
     expect(text).toContain('Lobby · abcd');
     const rollback = findNodes(panel.root, node => node.textContent === 'Roll back to abcd')[0]!;
     rollback.click();
+    await flushMicrotasks();
+    expect(body.querySelector('.admin-confirm-dialog')).not.toBeNull();
+    body.querySelector('.admin-confirm-cancel')!.click();
+    await flushMicrotasks();
     expect(writes).toEqual([]);
     rollback.click();
     await flushMicrotasks();
+    body.querySelector('.admin-confirm-accept')!.click();
+    await flushMicrotasks();
     expect(writes).toEqual([{ action: 'rollback', revision: 17 }]);
+  } finally { panel.destroy(); }
+});
+
+it('re-enables release action buttons on failure and shows an alert banner', async () => {
+  createFakeDom();
+  const defaults = { maxGameServers: 2, lobbyIdleTimeoutMinutes: 15, hostDisconnectGraceSeconds: 60 };
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (url) => {
+    if (url === '/api/admin/releases') {
+      return new Response('Failed', { status: 500 });
+    }
+    return Response.json({
+      defaults, settings: defaults, overrides: {}, revision: 1, history: [],
+      capacity: { inUse: 0, available: 2, basePort: 8452, maxPort: 8453 },
+      system: { loadAvg1m: 1, cpuCount: 4, totalMemBytes: 100, freeMemBytes: 20, processRssBytes: 40 },
+      releases: { revision: 17, current: '1234', previous: 'abcd', heartbeat: Date.now(),
+        automatic: true, history: [], message: 'Ready' },
+    });
+  }));
+  const panel = new InfrastructurePanel(vi.fn(), 'releases');
+  try {
+    await flushMicrotasks();
+    const checkBtn = findNodes(panel.root, node => node.textContent === 'Check now')[0]!;
+    checkBtn.click();
+    await flushMicrotasks();
+    expect(checkBtn.disabled).toBe(false);
+    expect(checkBtn.textContent).toBe('Check now');
+    const alert = (panel.root as unknown as FakeNode).querySelector('.alert-banner');
+    expect(alert).not.toBeNull();
+    expect(alert?.attrs.role).toBe('alert');
   } finally { panel.destroy(); }
 });
 

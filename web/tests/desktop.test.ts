@@ -1,13 +1,42 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { desktopDownloadUrl, isDesktopClient, orderedInstallers } from '../src/desktop.js';
+import {
+  desktopDownloadPanel,
+  desktopDownloadUrl,
+  detectHostPlatform,
+  isDesktopClient,
+  orderedInstallers,
+} from '../src/desktop.js';
+import { collectAllText, createFakeDom, findNodes } from './fakeDom.js';
 
 describe('desktop presentation', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 
   it('recognizes only the explicit desktop product token', () => {
     expect(isDesktopClient('Chrome/125 Electron/30')).toBe(false);
     expect(isDesktopClient('AnotherWithinReasonDesktop/1')).toBe(false);
     expect(isDesktopClient('WithinReasonDesktop/1.2.3 Chrome/125')).toBe(true);
+  });
+
+  it('detects supported desktop OSes and unsupported macOS/iOS/Android user agents', () => {
+    expect(detectHostPlatform('Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('windows');
+    expect(detectHostPlatform('Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
+    expect(detectHostPlatform('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('unsupported');
+    expect(detectHostPlatform('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')).toBe('unsupported');
+    expect(detectHostPlatform('Mozilla/5.0 (Linux; Android 14)')).toBe('unsupported');
+  });
+
+  it('does not promote downloads as btn-primary on macOS/mobile and shows OS requirement note', () => {
+    createFakeDom();
+    vi.stubEnv('VITE_DESKTOP_DOWNLOAD_URL', 'https://example.org/releases');
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)' });
+    const panel = desktopDownloadPanel('compact', { dismissible: true });
+    expect(panel).not.toBeNull();
+    expect(collectAllText(panel)).toContain('Desktop & launcher require Windows or Linux x64.');
+    expect(findNodes(panel, (n) => n.className.includes('btn-primary'))).toHaveLength(0);
+    expect(findNodes(panel, (n) => n.className.includes('desktop-dismiss-btn'))).toHaveLength(1);
   });
 
   it('only offers a configured HTTPS installer link outside desktop', () => {

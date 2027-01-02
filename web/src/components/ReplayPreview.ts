@@ -66,6 +66,7 @@ function truncateText(text: string, maxLen: number): string {
 interface EventRowRef {
   event: ReplayTimelineEvent;
   rowEl: HTMLElement;
+  mainBtn: HTMLButtonElement;
   jumpBtn: HTMLButtonElement | null;
 }
 
@@ -502,6 +503,7 @@ export class ReplayPreview {
     }
     for (const ref of this.eventRows) {
       ref.rowEl.classList.toggle('is-clickable', !this.locked);
+      ref.mainBtn.disabled = this.locked;
       if (ref.jumpBtn) {
         ref.jumpBtn.hidden = this.locked;
         ref.jumpBtn.disabled = this.locked;
@@ -586,7 +588,32 @@ export class ReplayPreview {
         text: ev.text,
       });
 
-      const body = el('div', { className: 'event-body' }, authorEl, textEl);
+      const body = el('span', { className: 'event-body' }, authorEl, textEl);
+
+      const mainBtn = el(
+        'button',
+        {
+          className: 'event-main-btn',
+          attrs: {
+            type: 'button',
+            'aria-label': `Jump to ${formatFramesAsTime(ev.frame)} ${badgeLabel} ${ev.playerName}: ${ev.text}`,
+            ...(this.locked ? { disabled: '' } : {}),
+          },
+        },
+        timeEl,
+        badge,
+        body,
+      );
+      mainBtn.disabled = this.locked;
+      mainBtn.addEventListener('click', () => {
+        if (this.locked) return;
+        const target = Math.min(maxFrame, Math.max(1, ev.frame));
+        this.displayFrame = target;
+        this.props.onScrubPreview?.(target);
+        this.drawAll();
+        this.updateEventRowHighlights(false);
+        this.props.onCommitTimestamp(target);
+      });
 
       const jumpBeforeBtn = el('button', {
         className: 'btn btn-ghost btn-xs event-jump-btn',
@@ -610,19 +637,9 @@ export class ReplayPreview {
         this.props.onCommitTimestamp(target);
       });
 
-      row.addEventListener('click', () => {
-        if (this.locked) return;
-        const target = Math.min(maxFrame, Math.max(1, ev.frame));
-        this.displayFrame = target;
-        this.props.onScrubPreview?.(target);
-        this.drawAll();
-        this.updateEventRowHighlights(false);
-        this.props.onCommitTimestamp(target);
-      });
-
-      row.append(timeEl, badge, body, jumpBeforeBtn);
+      row.append(mainBtn, jumpBeforeBtn);
       frag.append(row);
-      this.eventRows.push({ event: ev, rowEl: row, jumpBtn: jumpBeforeBtn });
+      this.eventRows.push({ event: ev, rowEl: row, mainBtn, jumpBtn: jumpBeforeBtn });
     }
 
     this.eventListEl.append(frag);

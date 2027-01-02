@@ -349,12 +349,20 @@ describe('Host, editor and player permissions', () => {
     const closeBtn = hostButtons.find((b) => b.textContent === 'Close lobby')!;
     expect(closeBtn).toBeTruthy();
     closeBtn.click();
+    expect(closed).toHaveBeenCalledTimes(0);
+    const confirmCloseBtn = findNodes(
+      root,
+      (n) => n.className.includes('launch-close-lobby-confirm-btn'),
+    )[0];
+    expect(confirmCloseBtn).toBeTruthy();
+    confirmCloseBtn.click();
     expect(closed).toHaveBeenCalledTimes(1);
 
-    const grantBtns = hostButtons.filter(
+    const refreshedHostButtons = findNodes(root, (n) => n.tagName === 'BUTTON');
+    const grantBtns = refreshedHostButtons.filter(
       (b) => b.textContent === 'Grant edit access',
     );
-    const revokeBtns = hostButtons.filter(
+    const revokeBtns = refreshedHostButtons.filter(
       (b) => b.textContent === 'Revoke edit access',
     );
     expect(grantBtns).toHaveLength(2);

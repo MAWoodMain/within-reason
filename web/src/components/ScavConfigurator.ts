@@ -11,6 +11,7 @@ import {
 } from '@within-reason/shared';
 
 import { el } from '../dom.js';
+import { formatScavDuration } from './ScavBriefing.js';
 import './scav-configurator.css';
 
 type Rules = Record<string, string>;
@@ -46,19 +47,14 @@ export function renderScavPresets(values: Rules, locked: boolean, onChange: OnCh
   return group;
 }
 
-function clock(seconds: number): string {
-  const whole = Math.round(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
-}
-
 function renderSummary(values: Rules): HTMLElement {
   const timing = estimateScavTiming(values);
   const strikes = SCAV_STRIKES.filter(s => values[s.key] === '1');
   const metrics = [
     ['Setup', getScavPreset(values)?.name ?? 'Custom'],
-    ['Grace period', clock(timing.graceSeconds)],
+    ['Grace period', formatScavDuration(timing.graceSeconds)],
     ['Special strikes', `${strikes.length} / ${SCAV_STRIKES.length}`],
-    ['Boss ETA', `~${clock(timing.bossSeconds)}`],
+    ['Boss ETA', `~${formatScavDuration(timing.bossSeconds)}`],
     [values.scav_endless === '1' ? 'Bosses per round' : 'Bosses', values.scav_boss_count],
   ];
   return el('dl', { className: 'scav-summary', attrs: { 'aria-label': 'Siege forecast', 'aria-live': 'polite' } },
@@ -70,7 +66,7 @@ function checkbox(option: ModOptionSchema, value: string, locked: boolean, onCha
   const input = el('input', {
     className: 'modopt-checkbox',
     attrs: {
-      id: `scav-${option.key}`, type: 'checkbox', 'aria-label': option.name,
+      id: `scav-${option.key}`, type: 'checkbox',
       'aria-describedby': `scav-desc-${option.key}`,
       ...(value === '1' ? { checked: '' } : {}),
       ...(locked ? { disabled: '' } : {}),
@@ -111,7 +107,6 @@ function renderStrikes(values: Rules, locked: boolean, onChange: OnChange): HTML
   for (const strike of SCAV_STRIKES) {
     const option = SCAV_OPTIONS.find(o => o.key === strike.key)!;
     const toggle = checkbox(option, values[strike.key], locked, onChange);
-    toggle.setAttribute('aria-label', `${strike.name} at ${strike.anger}% boss anger`);
     timeline.append(el('li', {}, el('label', { className: 'scav-strike' },
       el('span', { className: 'scav-strike-at', text: `${strike.anger}% anger` }),
       el('span', { className: 'scav-strike-title' }, toggle, el('strong', { text: strike.name })),
@@ -302,6 +297,7 @@ export class ScavConfigurator {
         const chosen = file.files?.[0];
         if (!chosen) return;
         file.value = '';
+        error.textContent = '';
         try {
           if (chosen.size > 64 * 1024) throw new Error('Rules files must be under 64 KB.');
           const parsed = parseScavRules(await chosen.text());

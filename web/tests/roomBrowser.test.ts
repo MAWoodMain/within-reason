@@ -295,11 +295,15 @@ describe('RoomBrowserView', () => {
     expect(labels).toContain('Spectate');
     expect(labels).toContain('Rejoin');
 
-    // Live room with canSpectate=false has a disabled action with reason
-    const disabledBtn = buttons.find((b) => b.disabled || 'disabled' in b.attrs);
-    expect(disabledBtn).toBeTruthy();
+    // Live room with canSpectate=false renders a status <span> instead of a disabled <button>
+    const unavailable = findNodes(
+      listRegion,
+      (n) => n.attrs['data-room-action'] === 'unavailable',
+    )[0];
+    expect(unavailable).toBeTruthy();
+    expect(unavailable.tagName).toBe('SPAN');
     expect(
-      `${collectAllText(disabledBtn)} ${disabledBtn!.attrs.title ?? ''}`.toLowerCase(),
+      `${collectAllText(unavailable)} ${unavailable.attrs.title ?? ''}`.toLowerCase(),
     ).toContain('spectat');
 
     view.destroy();
@@ -379,16 +383,16 @@ describe('RoomBrowserView', () => {
     expect(passcodeInput.value).toBe('my-half-typed-code');
     expect(dom.getActiveElement()).toBe(passcodeInput);
 
-    // Close Passcode modal with Escape -> original Join button was detached by 10s poll,
-    // so focus restores to the freshly rendered Join button for locked-1 (still connected)
+    // Close Passcode modal with Escape -> unchanged row DOM node was preserved across 10s poll,
+    // so focus restores cleanly to the connected Join button for locked-1
     dom.dispatchDocumentKey('Escape');
     expect(findNodes(dom.body, (n) => n.attrs.role === 'dialog')).toHaveLength(0);
-    expect(joinBtn.isConnected).toBe(false);
+    expect(joinBtn.isConnected).toBe(true);
     const refreshedJoinBtn = findNodes(
       listRegion,
       (n) => n.attrs['data-room-action-for'] === 'locked-1',
     )[0];
-    expect(refreshedJoinBtn).toBeTruthy();
+    expect(refreshedJoinBtn).toBe(joinBtn);
     expect(refreshedJoinBtn.isConnected).toBe(true);
     expect(dom.getActiveElement()).toBe(refreshedJoinBtn);
 
@@ -571,10 +575,10 @@ describe('RoomBrowserView', () => {
         n.attrs['aria-label'] === 'Host game type',
       );
       expect(controls.map((n) => n.attrs.id ?? n.attrs['aria-label'])).toEqual([
-        'host-room-title', 'host-passcode-input', 'Host game type',
+        'Host game type', 'host-room-title', 'host-passcode-input',
       ]);
-      expect(controls[0].value).toBe('Friday games');
-      expect(controls[1].value).toBe('friends');
+      expect(controls[1].value).toBe('Friday games');
+      expect(controls[2].value).toBe('friends');
     }
     const stdForm = findNodes(modal, (n) => n.tagName === 'FORM')[0];
     stdForm.dispatch('submit');
@@ -675,5 +679,89 @@ describe('RoomBrowserView', () => {
       mode: 'custom', gameMode: 'siege', hostName: 'Alice', passcode: '', modOptions,
     });
     expect(onEnterRoom).toHaveBeenCalledWith(expect.objectContaining({ roomId: state.roomId }), state);
+  });
+
+  it('supports search, mode chips, open-only filtering, live count heading, manual refresh busy state, and empty-state Create lobby CTA', async () => {
+    const dom = createFakeDom();
+    savePlayerName('Commander Nova');
+
+    let rooms: PublicRoomSummary[] = [];
+    let resolveRefresh: ((res: Response) => void) | null = null;
+    globalThis.fetch = vi.fn<typeof fetch>(() => {
+      if (resolveRefresh) {
+        return new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      return Promise.resolve(
+        Response.json({
+          capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+          rooms,
+          memberships: {},
+        } satisfies PublicRoomsListResponse),
+      );
+    });
+
+    const view = new RoomBrowserView(dom.root, {
+      initialHostAuthenticated: true,
+      onEnterRoom: vi.fn(),
+    });
+    await flushMicrotasks();
+
+    const heading = dom.rootNode.querySelector('#room-browser-heading')!;
+    expect(heading.tagName).toBe('H1');
+    expect(heading.textContent).toBe('Active Lobbies (0)');
+    expect(dom.rootNode.querySelector('#room-browser-empty-create-btn')).toBeTruthy();
+
+    // Populate rooms and verify manual refresh busy state + Updated HH:MM
+    rooms = [
+      makeRoomSummary({ roomId: 'r1', title: 'Alpha Skirmish', gameMode: 'standard', mapName: 'Red Comet', hostName: 'Alice', hasPasscode: false, status: 'waiting' }),
+      makeRoomSummary({ roomId: 'r2', title: 'Locked TD', gameMode: 'td', mapName: 'Canyon', hostName: 'Bob', hasPasscode: true, status: 'waiting' }),
+      makeRoomSummary({ roomId: 'r3', title: 'Live MOBA', gameMode: 'moba', mapName: 'Rift', hostName: 'Carol', hasPasscode: false, status: 'in_game' }),
+    ];
+    let pendingResolve!: (res: Response) => void;
+    globalThis.fetch = vi.fn<typeof fetch>(() => new Promise<Response>((resolve) => {
+      pendingResolve = resolve;
+    }));
+    const refreshBtn = dom.rootNode.querySelector('#room-browser-refresh-btn')!;
+    refreshBtn.click();
+    expect(refreshBtn.disabled).toBe(true);
+    expect(refreshBtn.getAttribute('aria-busy')).toBe('true');
+    expect(refreshBtn.textContent).toBe('Refreshing…');
+
+    pendingResolve(Response.json({
+      capacity: { total: 4, inUse: 1, available: 3, basePort: 8452, maxPort: 8455 },
+      rooms,
+      memberships: {},
+    } satisfies PublicRoomsListResponse));
+    await flushMicrotasks();
+    expect(refreshBtn.disabled).toBe(false);
+    expect(refreshBtn.textContent).toBe('Refresh');
+    expect(dom.rootNode.querySelector('#room-browser-updated')?.textContent).toMatch(/^Updated \d{2}:\d{2}$/);
+    expect(heading.textContent).toBe('Active Lobbies (3)');
+
+    // Filter by search
+    const search = dom.rootNode.querySelector('#room-browser-search')!;
+    search.value = 'canyon';
+    search.dispatch('input');
+    expect(heading.textContent).toBe('Active Lobbies (1 of 3)');
+    expect(collectAllText(dom.rootNode.querySelector('#room-browser-list-region')!)).toContain('Locked TD');
+
+    // Clear search and test mode chip + Open only
+    search.value = '';
+    search.dispatch('input');
+    const tdChip = dom.rootNode.querySelector('[data-mode-filter="td"]')!;
+    tdChip.click();
+    expect(heading.textContent).toBe('Active Lobbies (1 of 3)');
+
+    const allChip = dom.rootNode.querySelector('[data-mode-filter="all"]')!;
+    allChip.click();
+    const openOnly = dom.rootNode.querySelector('#room-browser-open-only')!;
+    openOnly.checked = true;
+    openOnly.dispatch('change');
+    expect(heading.textContent).toBe('Active Lobbies (1 of 3)');
+    expect(collectAllText(dom.rootNode.querySelector('#room-browser-list-region')!)).toContain('Alpha Skirmish');
+
+    view.destroy();
   });
 });

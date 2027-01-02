@@ -63,6 +63,20 @@
   letter-spacing: 0.05em;
 }
 
+.launch-collapse-mobile {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .launch-collapse-desktop {
+    display: none;
+  }
+
+  .launch-collapse-mobile {
+    display: inline;
+  }
+}
+
 .launch-compact-counter {
   font-size: 0.74rem;
 }
@@ -377,9 +391,9 @@
 }
 
 .member-editor-btn {
-  min-block-size: 22px;
-  padding: 0.08rem 0.45rem;
-  font-size: 0.7rem;
+  min-block-size: 24px;
+  padding: 0.12rem 0.48rem;
+  font-size: 0.72rem;
   background: rgba(242, 169, 0, 0.12);
   border: 1px solid rgba(242, 169, 0, 0.42);
   color: #fcd34d;
@@ -392,9 +406,9 @@
 }
 
 .member-kick-btn {
-  min-block-size: 22px;
-  padding: 0.08rem 0.45rem;
-  font-size: 0.7rem;
+  min-block-size: 24px;
+  padding: 0.12rem 0.48rem;
+  font-size: 0.72rem;
   background: rgba(244, 63, 94, 0.1);
   border: 1px solid rgba(244, 63, 94, 0.42);
   color: #fda4af;
@@ -404,6 +418,16 @@
   background: rgba(244, 63, 94, 0.24);
   border-color: var(--red);
   color: #fff1f2;
+}
+
+@media (pointer: coarse) {
+  .member-editor-btn,
+  .member-kick-btn,
+  .member-kick-confirm-btn,
+  .member-kick-cancel-btn {
+    min-block-size: 36px;
+    padding: 0.25rem 0.65rem;
+  }
 }
 
 .copy-block,
@@ -572,4 +596,63 @@
   font-size: 0.73rem;
   line-height: 1.35;
   color: #f8e4a0;
+}
+
+.launch-disabled-reason {
+  padding: 0.32rem 0.5rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(242, 169, 0, 0.38);
+  background: rgba(242, 169, 0, 0.08);
+  color: #fde68a;
+}
+
+/* Sticky compact mobile action bar */
+.launch-mobile-sticky-bar {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .launch-mobile-sticky-bar {
+    position: fixed;
+    inset-block-end: 0;
+    inset-inline: 0;
+    z-index: 55;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    padding: 0.55rem 0.85rem calc(0.55rem + env(safe-area-inset-bottom, 0px));
+    background: rgba(9, 13, 20, 0.96);
+    border-block-start: 1px solid var(--border-strong);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.55);
+    backdrop-filter: blur(8px);
+  }
+
+  .launch-mobile-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-width: 0;
+  }
+
+  .launch-mobile-counter {
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text);
+    white-space: nowrap;
+  }
+
+  .launch-mobile-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin-inline-start: auto;
+  }
+
+  .launch-mobile-btn {
+    min-block-size: 44px;
+    padding-inline: 0.9rem;
+  }
 }

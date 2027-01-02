@@ -1,6 +1,6 @@
 .atlas {
   --line: #2a3545;
-  --dim: #a4b4c9;
+  --dim: var(--text-muted);
   --surface: #101722;
   --tint: color-mix(in srgb, var(--faction) 10%, #10151f);
   scroll-margin: 1rem;
@@ -46,7 +46,7 @@
   border-color: var(--faction);
   background: var(--tint);
 }
-.atlas :is(button, a, input, select):focus-visible {
+.atlas :is(button, a, input, select, canvas):focus-visible {
   outline: 2px solid var(--faction);
   outline-offset: -2px;
 }
@@ -71,14 +71,14 @@
 .fg-heading a {
   color: var(--dim);
 }
-.atlas .fg-heading > button[aria-label="Compare"] {
+.atlas .fg-heading > .fg-compare-btn {
   margin-left: auto;
   color: #151104;
   background: #ffba36;
   border-color: #ffba36;
   padding-inline: 1.25rem;
 }
-.atlas .fg-heading > button[aria-label="Compare"]:hover {
+.atlas .fg-heading > .fg-compare-btn:hover {
   background: #ffd170;
 }
 .fg-factions {
@@ -177,14 +177,16 @@
   color: var(--dim);
 }
 .fg-filters,
+.fg-scope,
 .fg-list {
   display: flex;
   gap: 4px;
 }
-.atlas .fg-filters button {
-  padding: 0.52rem 0.25rem;
-  flex: auto;
-  font-size: 0.78rem;
+.atlas .fg-filters button,
+.atlas .fg-scope button {
+  padding: 0.45rem 0.25rem;
+  flex: 1 1 0;
+  font-size: 0.76rem;
 }
 .fg-list {
   position: relative;
@@ -511,6 +513,20 @@
 .fg-bar {
   justify-content: space-between;
 }
+.fg-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.fg-clear-all[hidden],
+.fg-more-note[hidden] {
+  display: none;
+}
+.atlas p.fg-more-note {
+  margin: 0.15rem 0 0;
+  font-size: 0.76rem;
+  color: var(--dim);
+}
 .fg-dialog p {
   margin: 0.5rem 0;
 }
@@ -560,6 +576,8 @@
 }
 .fg-search:focus-within {
   border-color: var(--faction);
+  outline: 2px solid var(--faction);
+  outline-offset: 1px;
 }
 .atlas .fg-search input:focus-visible {
   outline: none;
@@ -606,17 +624,29 @@
   height: 3px;
   max-width: calc(100% - 5px);
 }
-.atlas .fg-table th button {
+.fg-compare-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.3rem;
+}
+.atlas .fg-table th .fg-compare-head > button:first-child {
   padding: 0.25rem;
+  flex: 1 1 auto;
+  min-width: 0;
   flex-direction: column;
   align-items: flex-start;
   text-align: left;
   border: 0;
 }
-.atlas .fg-table th button + button {
-  position: absolute;
-  top: 0.65rem;
-  right: 0.4rem;
+.atlas .fg-table th .fg-compare-head > button:last-child {
+  flex: none;
+  padding: 0.28rem;
+  border: 0;
+}
+.atlas .fg-actions .fg-interact-btn {
+  padding-inline: 0.65rem;
+  font-size: 0.76rem;
 }
 @media (max-width: 1100px) {
   .atlas .fg-factions button {
@@ -642,17 +672,22 @@
     gap: 0.6rem;
     max-height: none;
   }
+  .fg-scope {
+    grid-column: 1 / -1;
+  }
   .fg-list {
-    flex-direction: row;
+    flex-direction: column;
     height: auto;
-    grid-column: 1/-1;
-    padding: 0 0 0.3rem;
+    max-height: 240px;
+    min-height: 69px;
+    grid-column: 1 / -1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 0 4px 0.3rem 0;
   }
   .fg-list button {
-    flex: 0 0 170px;
-  }
-  .fg-list {
-    min-height: 69px;
+    flex: 0 0 auto;
+    width: 100%;
   }
   .fg-index {
     grid-column: 1/-1;
@@ -661,7 +696,7 @@
     display: flex;
     align-items: center;
     gap: 1rem;
-    padding: 0;
+    padding: 0.5rem 0;
   }
   .fg-empty button {
     flex: auto;
@@ -747,7 +782,23 @@
   .fg-heading a svg {
     display: none;
   }
-  .fg-heading button[aria-label="Compare"] svg {
+  .fg-heading .fg-compare-btn svg {
     display: none;
+  }
+}
+@media (forced-colors: active) {
+  .atlas button[aria-pressed='true'],
+  .atlas .fg-list button[aria-current='true'],
+  .atlas .fg-factions [aria-pressed='true'] {
+    border: 2px solid Highlight;
+    outline: 1px solid Highlight;
+  }
+  .fg-table td i {
+    forced-color-adjust: none;
+    background-color: Highlight !important;
+    border-bottom: 1px solid CanvasText;
+  }
+  .fg-search:focus-within {
+    outline: 2px solid Highlight;
   }
 }

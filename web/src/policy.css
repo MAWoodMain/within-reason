@@ -18,7 +18,8 @@
   padding: 1.25rem 0;
   border-bottom: 1px solid var(--border);
 }
-.policy-home, .policy-toolbar strong {
+.policy-home, .policy-toolbar strong, .policy-toolbar h2 {
+  margin: 0;
   display: inline-flex;
   align-items: center;
   gap: .65rem;
@@ -103,5 +104,5 @@
   .policy-head { justify-content: center; }
   .policy-head nav a { padding-inline: .5rem; }
   .desktop-trust .privacy-link, .account-policy .privacy-link { width: 100%; }
-  .policy-toolbar strong { max-width: 65%; font-size: 1rem; }
+  .policy-toolbar strong, .policy-toolbar h2 { max-width: 65%; font-size: 1rem; }
 }

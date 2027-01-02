@@ -1,4 +1,4 @@
-import { desktopDownloadPanel } from '../desktop.js';
+import { desktopDownloadPanel, detectHostPlatform } from '../desktop.js';
 import { el, makeCopyButton } from '../dom.js';
 
 export const LAUNCHER_WINDOWS_DOWNLOAD_PATH =
@@ -86,11 +86,13 @@ export interface LauncherDownloadBoxOptions {
   variant?: 'panel' | 'details';
   embedded?: boolean;
   open?: boolean;
+  omitDesktopOffer?: boolean;
   onToggle?: (open: boolean) => void;
 }
 
 export interface DetectedLauncherPlatform {
   platform: 'windows' | 'linux';
+  supported: boolean;
   href: string;
   fileName: string;
   shortLabel: string;
@@ -99,12 +101,16 @@ export interface DetectedLauncherPlatform {
 export function detectLauncherPlatform(): DetectedLauncherPlatform {
   const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
   const plat = typeof navigator !== 'undefined' ? navigator.platform : '';
+  const hostPlatform = detectHostPlatform(ua);
+  const isUnsupported = hostPlatform === 'unsupported';
   const isLinux =
-    (/linux/i.test(ua) || /linux/i.test(plat)) && !/android/i.test(ua);
+    !isUnsupported &&
+    ((/linux/i.test(ua) || /linux/i.test(plat)) && !/android/i.test(ua));
 
   if (isLinux) {
     return {
       platform: 'linux',
+      supported: true,
       href: LAUNCHER_LINUX_DOWNLOAD_PATH,
       fileName: 'within-reason-launcher-linux-amd64',
       shortLabel: 'Linux',
@@ -113,6 +119,7 @@ export function detectLauncherPlatform(): DetectedLauncherPlatform {
 
   return {
     platform: 'windows',
+    supported: !isUnsupported,
     href: LAUNCHER_WINDOWS_DOWNLOAD_PATH,
     fileName: 'within-reason-launcher-windows-amd64.exe',
     shortLabel: 'Windows',
@@ -180,11 +187,13 @@ function buildLauncherDownloadBody(
   options?: {
     showLightweightLauncher?: boolean;
     downloadsUnlocked?: boolean;
+    omitDesktopOffer?: boolean;
     notice?: LauncherHelpNotice;
   },
 ): HTMLDivElement {
   const body = el('div', { className });
   const locked = options?.downloadsUnlocked === false;
+  const unsupported = detectHostPlatform() === 'unsupported';
 
   if (options?.notice?.text) {
     body.append(
@@ -198,9 +207,19 @@ function buildLauncherDownloadBody(
     );
   }
 
-  const desktopLink = desktopDownloadPanel('compact');
+  const desktopLink = options?.omitDesktopOffer ? null : desktopDownloadPanel('compact');
   if (desktopLink) body.append(desktopLink);
   if (!options?.showLightweightLauncher) return body;
+
+  if (unsupported && !desktopLink) {
+    body.append(
+      el('p', {
+        className: 'desktop-unsupported-note',
+        text: 'Desktop & launcher require Windows or Linux x64.',
+        attrs: { role: 'note' },
+      }),
+    );
+  }
 
   if (desktopLink) {
     body.append(el('p', {
@@ -301,6 +320,7 @@ function buildLauncherDownloadBody(
 export function buildLauncherHelpModalBody(options?: {
   showLightweightLauncher?: boolean;
   downloadsUnlocked?: boolean;
+  omitDesktopOffer?: boolean;
   notice?: LauncherHelpNotice;
 }): HTMLElement {
   return buildLauncherDownloadBody('launcher-help-modal-body', options);
@@ -329,7 +349,10 @@ export function buildLauncherDownloadBox(
         text: 'Windows / Linux',
       }),
     );
-    section.append(header, buildLauncherDownloadBody('launcher-download-panel-body', { showLightweightLauncher: true }));
+    section.append(header, buildLauncherDownloadBody('launcher-download-panel-body', {
+      showLightweightLauncher: true,
+      omitDesktopOffer: options?.omitDesktopOffer,
+    }));
     return section;
   }
 
@@ -349,6 +372,9 @@ export function buildLauncherDownloadBox(
     text: 'Launcher Download & Setup Guide (Windows / Linux)',
   });
 
-  details.append(summary, buildLauncherDownloadBody('launcher-download-body', { showLightweightLauncher: true }));
+  details.append(summary, buildLauncherDownloadBody('launcher-download-body', {
+    showLightweightLauncher: true,
+    omitDesktopOffer: options?.omitDesktopOffer,
+  }));
   return details;
 }

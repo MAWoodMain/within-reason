@@ -31,6 +31,7 @@
 }
 
 .siege-title {
+  margin: 0;
   color: var(--ember);
 }
 
@@ -61,7 +62,16 @@
   font: 0.68rem var(--font-mono);
 }
 
-.siege-preset:hover,
+.siege-preset:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.siege-preset:disabled[aria-pressed='true'] {
+  opacity: 0.9;
+}
+
+.siege-preset:enabled:hover,
 .siege-preset[aria-pressed='true'] {
   border-color: var(--ember);
 }
@@ -146,7 +156,6 @@
 }
 
 .siege-options .input:disabled {
-  opacity: 1;
   border-color: var(--border);
 }
 
@@ -171,6 +180,12 @@
 
 .siege-economy {
   margin-block: 0.85rem;
+}
+
+.siege-economy label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 
 .siege-economy select {
@@ -286,4 +301,17 @@
   background:
     linear-gradient(to left, transparent min(33%, 12rem), #0b111a min(90%, 30rem)),
     url('/hell-raptors.webp') right 32% / min(100%, 30rem) auto no-repeat #0b111a;
+}
+
+@media (forced-colors: active) {
+  .siege-preset[aria-pressed='true'] {
+    border: 2px solid Highlight;
+    outline: 1px solid Highlight;
+  }
+
+  .siege-wave:has(input:checked) .siege-anger::after {
+    forced-color-adjust: none;
+    background: Highlight;
+    border: 1px solid CanvasText;
+  }
 }

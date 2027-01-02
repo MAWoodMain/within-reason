@@ -22,6 +22,8 @@ import {
   toggleCustomUnitGroup,
 } from '../../../customLobbyLogic.js';
 import { clearChildren, el } from '../../../dom.js';
+import { captureFocus, restoreFocus } from '../focusGuard.js';
+import { wireTablistKeyboard } from '../tablist.js';
 import { isMatchStatusActive } from '../../../rosterLogic.js';
 import type { ModOptionsPanelProps, ModOptionsConfigUpdatePayload, ScheduleOptionUpdate } from './actions.js';
 import { openModal } from '../../../modal.js';
@@ -112,6 +114,8 @@ export class CustomUnitsPanel {
   private customUnitsSearch = '';
   private customUnitsCategoryFilter: 'all' | 'enabled' | CustomUnitCategory = 'all';
   private customUnitsGroupFilter: string | null = null;
+  private confirmingClearAll = false;
+  private clearAllTimer: ReturnType<typeof setTimeout> | null = null;
 
   // The server echoes full unit lists in socket order after composing the archive.
   private pendingUnits: Set<string>[] = [];
@@ -140,7 +144,16 @@ export class CustomUnitsPanel {
     this.latestCanEdit = canEdit;
   }
 
+  private clearClearAllConfirm(): void {
+    this.confirmingClearAll = false;
+    if (this.clearAllTimer !== null) {
+      clearTimeout(this.clearAllTimer);
+      this.clearAllTimer = null;
+    }
+  }
+
   destroy(): void {
+    this.clearClearAllConfirm();
     this.resetPendingUnits();
     this.closeCustomUnitsModal(false);
     this.latestState = null;
@@ -723,6 +736,7 @@ export class CustomUnitsPanel {
   }
 
   closeCustomUnitsModal(restoreFocus = true): void {
+    this.clearClearAllConfirm();
     this.customUnitsModalOpen = false;
     this.disposeModal?.(restoreFocus);
     this.disposeModal = undefined;
@@ -735,12 +749,16 @@ export class CustomUnitsPanel {
       return;
     }
 
+    const focusSnap = captureFocus(overlay);
     const custom = this.latestState.customLobby;
     const canEdit = this.latestCanEdit;
     const locked = !canEdit || isMatchStatusActive(this.latestState.matchStatus);
     const allUnits = this.getAllCustomUnits().filter(u => !factionCommanders.has(u.id));
     const enabledSet = this.desiredUnits(custom);
     for (const commander of factionCommanders) enabledSet.delete(commander);
+    if (locked || enabledSet.size === 0) {
+      this.clearClearAllConfirm();
+    }
 
     const prevBody = overlay.querySelector?.<HTMLElement>(
       '.custom-units-modal-body',
@@ -807,20 +825,56 @@ export class CustomUnitsPanel {
       this.emitCustomUnitsUpdate(allUnits.map((u) => u.id));
     });
 
-    const clearAllBtn = el('button', {
-      className: 'btn btn-ghost btn-sm cu-clear-all-btn',
-      text: 'Clear All',
-      attrs: {
-        type: 'button',
-        ...(locked || enabledSet.size === 0
-          ? { disabled: '', ...(locked ? { title: lockTitle } : {}) }
-          : {}),
-      },
-    });
-    clearAllBtn.addEventListener('click', () => {
-      if (locked) return;
-      this.emitCustomUnitsUpdate([]);
-    });
+    let clearAllControl: HTMLElement;
+    if (!locked && enabledSet.size > 0 && this.confirmingClearAll) {
+      const confirmClearBtn = el('button', {
+        className: 'btn btn-danger btn-sm cu-clear-all-confirm-btn',
+        text: 'Confirm clear?',
+        attrs: { type: 'button', 'data-focus-key': 'cu-clear-all-confirm' },
+      });
+      confirmClearBtn.addEventListener('click', () => {
+        this.clearClearAllConfirm();
+        this.emitCustomUnitsUpdate([]);
+      });
+      const cancelClearBtn = el('button', {
+        className: 'btn btn-ghost btn-sm cu-clear-all-cancel-btn',
+        text: 'Cancel',
+        attrs: { type: 'button', 'data-focus-key': 'cu-clear-all-cancel' },
+      });
+      cancelClearBtn.addEventListener('click', () => {
+        this.clearClearAllConfirm();
+        this.renderCustomUnitsModal();
+      });
+      clearAllControl = el(
+        'span',
+        { className: 'inline-confirm-group' },
+        confirmClearBtn,
+        cancelClearBtn,
+      );
+    } else {
+      const clearAllBtn = el('button', {
+        className: 'btn btn-ghost btn-sm cu-clear-all-btn',
+        text: 'Clear All',
+        attrs: {
+          type: 'button',
+          'data-focus-key': 'cu-clear-all',
+          ...(locked || enabledSet.size === 0
+            ? { disabled: '', ...(locked ? { title: lockTitle } : {}) }
+            : {}),
+        },
+      });
+      clearAllBtn.addEventListener('click', () => {
+        if (locked || enabledSet.size === 0) return;
+        this.clearClearAllConfirm();
+        this.confirmingClearAll = true;
+        this.clearAllTimer = setTimeout(() => {
+          this.clearClearAllConfirm();
+          this.renderCustomUnitsModal();
+        }, 10_000);
+        this.renderCustomUnitsModal();
+      });
+      clearAllControl = clearAllBtn;
+    }
 
     const closeXBtn = el('button', {
       className: 'btn btn-ghost btn-sm cu-modal-close-btn',
@@ -852,7 +906,7 @@ export class CustomUnitsPanel {
         'div',
         { className: 'cu-modal-header-actions' },
         enableAllBtn,
-        clearAllBtn,
+        clearAllControl,
         closeXBtn,
       ),
     );
@@ -897,6 +951,8 @@ export class CustomUnitsPanel {
           type: 'button',
           role: 'tab',
           'aria-selected': String(isSelected),
+          'data-cu-tab': id,
+          'data-focus-key': `cu-tab-${id}`,
         },
       });
       tab.addEventListener('click', () => {
@@ -913,6 +969,19 @@ export class CustomUnitsPanel {
         addFilterTab(cat.id, cat.label);
       }
     }
+    wireTablistKeyboard(tabs, {
+      onActivate: (tab) => {
+        const id = tab.getAttribute?.('data-cu-tab') as
+          | 'all'
+          | 'enabled'
+          | CustomUnitCategory
+          | null;
+        if (id) {
+          this.customUnitsCategoryFilter = id;
+          this.renderCustomUnitsModal();
+        }
+      },
+    });
 
     let groupsStrip: HTMLElement | null = null;
     if (groups.length > 0) {
@@ -971,6 +1040,8 @@ export class CustomUnitsPanel {
       if (prevCursor !== null) {
         searchInput.setSelectionRange?.(prevCursor, prevCursor);
       }
+    } else {
+      restoreFocus(overlay, focusSnap);
     }
   }
 

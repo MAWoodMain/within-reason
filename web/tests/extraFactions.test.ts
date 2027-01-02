@@ -117,6 +117,7 @@ describe('Extra faction switches', () => {
     button(dust).click();
     findNodes(root, n => n.className.includes('cu-manage-btn'))[0].click();
     findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    findNodes(body, n => n.className.includes('cu-clear-all-confirm-btn'))[0].click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: [dust] });
     findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
     button(order).click();

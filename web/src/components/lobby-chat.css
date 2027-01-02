@@ -134,6 +134,14 @@
   line-height: 1;
 }
 
+.chat-list-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
 .chat-message-list {
   flex: 1;
   min-height: 0;
@@ -148,6 +156,19 @@
   flex-direction: column;
   gap: 0.45rem;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.chat-new-messages-btn {
+  position: absolute;
+  inset-block-end: 0.5rem;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+.chat-new-messages-btn[hidden] {
+  display: none;
 }
 
 @media (max-width: 600px) {

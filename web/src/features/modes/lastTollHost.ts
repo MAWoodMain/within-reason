@@ -47,7 +47,7 @@ export class LastTollHost {
     };
   }
 
-  append(form: HTMLFormElement, { submit }: HostContext): void {
+  append(form: HTMLElement, { submit }: HostContext): void {
     if (missionLimit(LAST_TOLL_CAMPAIGN, this.campaignCompleted) <= 0) submit.disabled = true;
     form.append(
       lobbyCover({

@@ -106,6 +106,7 @@ describe('Glasswake co-op lobby', () => {
     const state = lobby();
     const settings = () => findNodes(root, n => n.tagName === 'SELECT');
     panel.render(state, false, false);
+    expect(collectAllText(root)).toContain('Read only');
     expect(settings().map(n => n.attrs.id)).toEqual(['gw_difficulty', 'gw_waves']);
     expect(settings().map(n => n.value)).toEqual(['calm', '6']);
     for (const select of settings()) expect(select.attrs.disabled).toBeDefined();

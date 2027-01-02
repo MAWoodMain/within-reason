@@ -30,6 +30,27 @@ function joinUri(input, origin) {
   return 'within-reason://join?' + new URLSearchParams({ server: origin, room, token });
 }
 
+function joinTargetHost(input) {
+  if (typeof input !== 'string' || input.length > 4096 ||
+      !/^within-reason:\/\/join\/?\?[^#\s]+$/.test(input)) return '';
+  try {
+    const server = new URL(input).searchParams.get('server');
+    return server ? new URL(originOf(server)).host : '';
+  } catch { return ''; }
+}
+
+function joinMismatchMessage(input, origin) {
+  const targetHost = joinTargetHost(input);
+  const currentHost = origin ? new URL(origin).host : '';
+  if (targetHost && currentHost && targetHost !== currentHost) {
+    return `This game link is for ${targetHost}, but Desktop is currently connected to ${currentHost}. Switch servers on Desktop Home and try again.`;
+  }
+  if (targetHost && !currentHost) {
+    return `This game link is for ${targetHost}, and Desktop has no server selected. Connect to ${targetHost} on Desktop Home first.`;
+  }
+  return 'Connect to the matching server in Desktop before using this link.';
+}
+
 function localArgs(options) {
   const { map, side } = options || {};
   if (!['Armada', 'Cortex'].includes(side) || typeof map !== 'string' ||
@@ -50,4 +71,4 @@ function replayArgs(id) {
   return ['local-replay', '--id', id];
 }
 
-module.exports = { originOf, isTrustedPage, joinUri, localArgs, replayArgs };
+module.exports = { originOf, isTrustedPage, joinUri, joinTargetHost, joinMismatchMessage, localArgs, replayArgs };

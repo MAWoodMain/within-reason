@@ -55,13 +55,21 @@ function readManifest(envelope, key, platform, current) {
 }
 
 // Verify both the original download and the cached file at handoff.
-async function* verified(source, file) {
+async function* verified(source, file, onProgress) {
   let size = 0;
+  let lastPercent = -1;
   const digest = createHash('sha256');
   for await (const chunk of source) {
     size += chunk.length;
     if (size > file.size) throw Error('Download exceeds signed size');
     digest.update(chunk);
+    if (onProgress && file.size > 0) {
+      const percent = Math.floor((size * 100) / file.size);
+      if (percent !== lastPercent) {
+        lastPercent = percent;
+        onProgress(percent);
+      }
+    }
     yield chunk;
   }
   if (size !== file.size || digest.digest('hex') !== file.sha256) throw Error('Installer mismatch');
@@ -106,7 +114,7 @@ async function stage(feed, key, platform, current, directory, fetcher, signal, p
     prune(directory);
     return null;
   }
-  progress(file.version);
+  progress(file.version, 0);
   const suffix = platform === 'win32' ? '.exe' : '.AppImage';
   const dest = path.join(directory, 'desktop-' + file.sha256 + suffix);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -123,7 +131,7 @@ async function stage(feed, key, platform, current, directory, fetcher, signal, p
   const body = await request(file.url, fetcher, signal);
   const temp = dest + '.' + randomUUID() + '.part';
   try {
-    await pipeline(body, source => verified(source, file),
+    await pipeline(body, source => verified(source, file, percent => progress(file.version, percent)),
       fs.createWriteStream(temp, { flags: 'wx', mode: 0o600 }), { signal });
     fs.renameSync(temp, dest);
     return { ...file, dest };
@@ -183,7 +191,7 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
   const root = app.getPath('userData');
   const prefs = path.join(root, 'auto-update');
   const directory = path.join(root, 'desktop-updates');
-  let key, feed, timer, active, ready;
+  let key, feed, timer, active, ready, cancelledByUser = false;
   if (app.isPackaged && process.arch === 'x64' &&
       (platform === 'win32' || (platform === 'linux' && image && path.isAbsolute(image)))) {
     try {
@@ -205,12 +213,13 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
   let state = {
     installOnExit,
     available: Boolean(key), enabled,
-    phase: 'idle', version: '', message: key ? 'Ready to check for updates.' : 'Updates are unavailable in this build.',
+    phase: 'idle', version: '', percent: null,
+    message: key ? 'Ready to check for updates.' : 'Updates are unavailable in this build.',
   };
   const status = () => ({ ...state });
   const installing = () => state.phase === 'installing';
-  function change(phase, message, version = '') {
-    state = { ...state, phase, message, version };
+  function change(phase, message, version = '', percent = null) {
+    state = { ...state, phase, message, version, percent };
     onChange(status());
     return status();
   }
@@ -219,29 +228,45 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
     if (busy()) return ready ? status() : change('deferred', 'Check for updates after the game ends.');
     const controller = new AbortController();
     active = controller;
+    cancelledByUser = false;
     change('checking', 'Checking for updates…');
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15 * 60000)]);
       ready = await stage(feed, key, platform, app.getVersion(), directory, fetcher, signal,
-        version => change('downloading', 'Downloading Desktop ' + version + '…', version));
+        (version, percent = 0) => change(
+          'downloading',
+          percent > 0 ? `Downloading Desktop ${version} · ${percent}%` : `Downloading Desktop ${version}…`,
+          version,
+          percent,
+        ));
       if (!ready) return change('current', 'Desktop is up to date.');
-      return change('ready', 'Desktop ' + ready.version + ' is ready. Installing will close Desktop.', ready.version);
+      return change('ready', 'Desktop ' + ready.version + ' is ready. Installing will close Desktop.', ready.version, 100);
     } catch {
       ready = null;
-      return controller.signal.aborted ? change('idle', 'Automatic updates are off.') :
-        change('error', 'Could not download or verify the update. Please try again later.');
+      if (controller.signal.aborted) {
+        const wasCancel = cancelledByUser;
+        cancelledByUser = false;
+        return change('idle', wasCancel ? 'Update download cancelled.' : 'Automatic updates are off.');
+      }
+      return change('error', 'Could not download or verify the update. Please try again later.');
     } finally { active = null; }
+  }
+  function cancel() {
+    if (!active) return status();
+    cancelledByUser = true;
+    active.abort();
+    return status();
   }
   function setInstallOnExit(value) {
     if (!key || typeof value !== 'boolean' || installing()) return status();
     fs.writeFileSync(onExitPref, value ? 'enabled' : 'disabled', { mode: 0o600 });
     state.installOnExit = value;
-    return change(state.phase, state.message, state.version);
+    return change(state.phase, state.message, state.version, state.percent);
   }
   async function install(automatic = false) {
     if (!ready || state.phase !== 'ready') return status();
-    if (busy()) return change('ready', 'Finish the game before installing.', ready.version);
-    change('installing', 'Installing Desktop…', ready.version);
+    if (busy()) return change('ready', 'Finish the game before installing.', ready.version, 100);
+    change('installing', 'Installing Desktop…', ready.version, 100);
     try {
       await handoff(app, platform, image, ready, automatic, launch);
       if (!automatic) app.quit();
@@ -258,7 +283,7 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
     if (!value) active?.abort();
     if (value && !ready && !active) return check();
     if (!value && !ready && !active) return change('idle', 'Automatic updates are off.');
-    return change(state.phase, state.message, state.version);
+    return change(state.phase, state.message, state.version, state.percent);
   }
   function start() {
     if (!key || timer) return;
@@ -281,7 +306,7 @@ function createUpdater({ app, config, busy, onChange = () => {}, platform = proc
     });
     tick();
   }
-  return { start, status, check, enable, setInstallOnExit, install: () => install(false), installing };
+  return { start, status, check, cancel, enable, setInstallOnExit, install: () => install(false), installing };
 }
 
 module.exports = { createUpdater, readManifest, publicKey, https, releaseVersion, MAX_INSTALLER, FORMAT };

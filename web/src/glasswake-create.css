@@ -15,7 +15,7 @@
   font-size: 0.9rem;
   line-height: 1.5;
   text-wrap: balance;
-  color: #c6d4e4;
+  color: var(--text-muted);
 }
 
 .gw-setup-options {
@@ -47,7 +47,7 @@
   min-height: 2.6rem;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-sm);
-  color: #c6d4e4;
+  color: var(--text-muted);
   cursor: pointer;
   font-size: 0.85rem;
 }

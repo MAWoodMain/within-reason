@@ -1,11 +1,14 @@
 .atlas-sound {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
   width: 100%;
   font: 500 0.81rem var(--font-sans);
 }
 
-.atlas-sound > :is(button, select, span) {
+.atlas-sound > :is(button, select, span),
+.atlas-sound-controls {
   min-height: 40px;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -15,7 +18,9 @@
   font: inherit;
 }
 
-.atlas-sound > :is(button, select) {
+.atlas-sound > :is(button, select),
+.atlas-sound-mute,
+.atlas-sound-volume {
   cursor: pointer;
 }
 
@@ -25,7 +30,7 @@
 }
 
 .atlas-sound > :is(select, span) {
-  flex: 1 1 0;
+  flex: 1 1 7rem;
   min-width: 0;
   color: var(--text-muted);
 }
@@ -33,7 +38,7 @@
 .atlas-sound > button {
   justify-content: center;
   gap: 0.45rem;
-  width: 7.125rem;
+  min-width: 7.125rem;
   font-weight: 600;
   color: var(--faction);
   background: color-mix(in srgb, var(--faction) 10%, var(--bg-input));
@@ -44,8 +49,35 @@
   background: color-mix(in srgb, var(--faction) 18%, var(--bg-input));
 }
 
-.atlas-sound > :is(button, select):hover {
+.atlas-sound > :is(button, select):hover,
+.atlas-sound-controls:hover {
   border-color: var(--faction);
+}
+
+.atlas-sound-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding-inline: 0.45rem;
+}
+
+.atlas-sound-mute {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 0.72rem var(--font-mono);
+  text-transform: uppercase;
+  padding: 0.2rem 0.25rem;
+}
+
+.atlas-sound-mute[aria-pressed='true'] {
+  color: var(--faction);
+}
+
+.atlas-sound-volume {
+  width: 4.5rem;
+  margin: 0;
+  accent-color: var(--faction);
 }
 
 .atlas-sound svg {
@@ -56,6 +88,6 @@
 
 .atlas-sound > [role='status']:not(:empty) {
   width: 100%;
-  margin-top: 0.4rem;
+  margin-top: 0.2rem;
   color: #fda4af;
 }

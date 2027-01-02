@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Within Reason Settings</title>
   <link rel="stylesheet" href="home.css">
@@ -10,17 +10,46 @@
 </head>
 <body id="preferences">
   <main>
-    <nav aria-label="Settings">
-      <button data-page="game" aria-current="page">Game settings</button>
-      <button data-page="engine">Installation</button>
-      <button data-page="desktop">Desktop</button>
+    <header class="settings-header">
+      <div class="settings-header-title">
+        <img src="icon.png" alt="" width="30" height="30">
+        <h1>Settings</h1>
+      </div>
+      <span class="detail">Press <kbd>Esc</kbd> to close</span>
+    </header>
+    <nav class="tabs" role="tablist" aria-label="Settings sections">
+      <button id="tab-game" type="button" role="tab" aria-selected="true" aria-controls="game" data-page="game" tabindex="0">Game Settings</button>
+      <button id="tab-engine" type="button" role="tab" aria-selected="false" aria-controls="engine" data-page="engine" tabindex="-1">Engine &amp; Storage</button>
+      <button id="tab-desktop" type="button" role="tab" aria-selected="false" aria-controls="desktop" data-page="desktop" tabindex="-1">Updates &amp; Desktop</button>
     </nav>
-    <div id="notice" role="alert" hidden></div>
-    <div id="progress" role="status" hidden><span id="activity"></span><button id="cancel">Cancel</button></div>
+    <div id="notice" class="notice notice-error" role="alert" hidden>
+      <span id="noticeText"></span>
+      <button id="noticeDismiss" type="button" class="icon-btn" aria-label="Dismiss error">×</button>
+    </div>
+    <div id="statusNotice" class="notice notice-success" role="status" hidden>
+      <span id="statusNoticeText"></span>
+      <button id="statusNoticeDismiss" type="button" class="icon-btn" aria-label="Dismiss status message">×</button>
+    </div>
+    <div id="progress" hidden>
+      <div class="progress-header">
+        <div class="progress-meta">
+          <span id="stepLabel"></span>
+          <span id="activity"></span>
+        </div>
+        <div class="progress-actions">
+          <button id="retryInstall" type="button" class="primary" hidden>Retry</button>
+          <button id="cancel" type="button">Cancel</button>
+          <button id="dismissInstall" type="button" class="icon-btn" aria-label="Dismiss installation status" hidden>×</button>
+        </div>
+      </div>
+      <progress id="installBar" max="100" value="0"></progress>
+    </div>
+    <div id="progressAnnounce" class="sr-only" role="status" aria-live="polite"></div>
+
     <section id="settingsPage">
-      <article id="game">
+      <article id="game" role="tabpanel" aria-labelledby="tab-game">
         <small>Online and offline</small>
-        <h2>In-game preferences</h2>
+        <h2>Game Settings</h2>
         <p class="detail">Keep graphics, audio, keybindings and HUD preferences on this computer after you exit a match.</p>
         <label for="scope">Save settings between games</label>
         <select id="scope" disabled>
@@ -38,39 +67,69 @@
             <label for="target">Copy into</label>
             <select id="target"></select>
           </div>
-          <div class="buttons"><button id="import" class="primary">Copy settings…</button><button id="browse">Browse for BAR…</button></div>
+          <div class="buttons"><button id="import" type="button" class="primary">Copy settings…</button><button id="browse" type="button">Browse for BAR…</button></div>
         </div>
         <p id="saved" role="status" class="detail"></p>
       </article>
-      <article id="engine" hidden>
-        <small>Recommended for advanced features</small><h2>Within Reason engine</h2>
+
+      <article id="engine" role="tabpanel" aria-labelledby="tab-engine" hidden>
+        <small>Recommended for advanced features</small>
+        <h2>Engine &amp; Storage</h2>
         <p class="detail">Keep a separate, tested Recoil version for Within Reason. Updates to your regular BAR installation won’t change this engine.</p>
         <p class="detail">Includes BAR, Supreme Isthmus and Full Metal Plate. Allow 4 GiB of free space. Repair downloads a fresh copy.</p>
-        <div class="buttons"><button id="install" class="primary">Install separate engine</button><button id="switch" hidden>Use this engine</button></div>
+        <div class="buttons"><button id="install" type="button" class="primary">Install separate engine</button><button id="switch" type="button" hidden>Use this engine</button></div>
         <p id="result" role="status"></p>
         <h3>Existing BAR engines</h3>
         <p id="source" class="detail"></p>
+        <code id="sourcePath" class="mono-path"></code>
+        <label for="engines">Detected engines</label>
         <select id="engines" aria-label="Existing engine"></select>
-        <div class="buttons"><button id="useExisting">Use selected engine</button><button id="folder">Browse folders</button></div>
+        <code id="enginePath" class="mono-path"></code>
+        <div class="buttons"><button id="useExisting" type="button">Use selected engine</button><button id="folder" type="button">Browse folders</button></div>
         <p class="detail">Choose a BAR installation or an engine version folder. Online matches require the server’s engine version.</p>
       </article>
-      <article id="desktop" hidden>
 
-        <small>Preferences</small><h2>Desktop</h2>
+      <article id="desktop" role="tabpanel" aria-labelledby="tab-desktop" hidden>
+        <small>Preferences</small>
+        <h2>Updates &amp; Desktop</h2>
+        <h3>Window behavior</h3>
+        <label class="checkbox-row"><input id="minimizeOnLaunch" type="checkbox"> Minimize Desktop when a game starts</label>
+        <p class="detail">Keep this enabled to tuck Desktop out of the way while playing, or disable it to leave the lobby visible on another monitor.</p>
+
         <h3>Browser links</h3>
+        <p id="protocolStatus" class="detail"></p>
         <p class="detail">Desktop opens browser game links by default and removes the standard lightweight launcher. Your game settings are kept.</p>
-        <button id="register" disabled>Use Desktop</button>
+        <div class="buttons"><button id="register" type="button" disabled>Use Desktop</button></div>
+        <details class="protocol-rollback">
+          <summary>How to switch browser links back</summary>
+          <p class="detail" id="protocolRollbackText">To return browser links to another app or the lightweight launcher, reinstall or run the lightweight launcher and choose it as the handler for <code>within-reason://</code> links in your system default apps settings. Desktop remembers a one-time handoff and will not overwrite a manual switch back on restart. Your saved game settings remain untouched.</p>
+        </details>
+
         <h3>Updates</h3>
         <p class="detail" id="installed"></p>
         <p id="updateMessage" role="status" class="detail"></p>
+        <div id="updateProgressRow" hidden>
+          <progress id="updateBar" max="100" value="0"></progress>
+          <button id="cancelUpdate" type="button">Cancel</button>
+        </div>
         <div id="updates" hidden>
-          <label><input id="auto" type="checkbox"> Check and download automatically</label>
-          <label><input id="onExit" type="checkbox"> Install downloaded updates when I quit Desktop</label>
+          <label class="checkbox-row"><input id="auto" type="checkbox"> Check and download automatically</label>
+          <label class="checkbox-row"><input id="onExit" type="checkbox"> Install downloaded updates when I quit Desktop</label>
           <p class="detail">Desktop checks at startup and every six hours. Updates wait until you quit with no game or engine installation running. You can also install manually.</p>
-          <div class="buttons"><button id="check">Check now</button><button id="upgrade" hidden>Install and quit</button></div>
+          <div class="buttons"><button id="check" type="button">Check now</button><button id="upgrade" type="button" class="primary" hidden>Install and quit</button></div>
         </div>
       </article>
     </section>
   </main>
+
+  <dialog id="confirmDialog" class="confirm-dialog" aria-labelledby="confirmTitle" aria-describedby="confirmBody">
+    <h2 id="confirmTitle">Confirm action</h2>
+    <p id="confirmBody" class="detail"></p>
+    <code id="confirmPath" class="mono-path" hidden></code>
+    <div class="buttons dialog-actions">
+      <button id="confirmCancel" type="button">Cancel</button>
+      <button id="confirmOk" type="button" class="primary">Continue</button>
+    </div>
+  </dialog>
 </body>
 </html>

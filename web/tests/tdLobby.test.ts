@@ -393,6 +393,7 @@ describe('Tower Defense Web Lobby UI', () => {
     expect(control().value).toBe('0');
     expect(collectAllText(root)).toContain('1 Modified');
     findNodes(root, (node) => node.classList.contains('td-reset-defaults-btn'))[0].click();
+    findNodes(root, (node) => node.classList.contains('td-reset-confirm-btn'))[0].click();
     expect(changes.at(-1)?.td_tower_evolutions).toBe('1');
     panel.render(makeTdState({ matchStatus: 'LIVE' }, off), true, true);
     expect(control().attrs.disabled).toBe('');

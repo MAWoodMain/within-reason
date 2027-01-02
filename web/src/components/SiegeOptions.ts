@@ -109,25 +109,33 @@ export function renderSiegeOptions(
     apply({ ...values, [key]: value });
   }
 
-  const title = el('strong', { className: 'siege-title' });
+  const title = el('h3', { className: 'siege-title' });
   const reset = action('siege-reset', 'Reset preset', () => apply(presetFor(values).options));
   const description = el('div', { className: 'siege-note', attrs: { role: 'status' } });
-  panel.append(el('div', { className: 'siege-heading' }, title, ...(onChange ? [reset] : [])));
-  if (onChange) {
-    const choices = el('div', { className: 'siege-presets', attrs: { role: 'group', 'aria-label': 'Difficulty' } });
-    for (const preset of SIEGE_PRESETS) {
-      const button = el('button', {
-        className: 'siege-preset',
-        attrs: { type: 'button', 'data-siege-preset': preset.id, title: preset.description },
-      }, el('strong', { text: preset.name }), el('small', { text: `${preset.options.siege_queens} queens` }));
+  panel.append(el('div', { className: 'siege-heading' },
+    title,
+    onChange ? reset : el('span', { className: 'meta-chip', text: 'Read only' }),
+  ));
+  const choices = el('div', { className: 'siege-presets', attrs: { role: 'group', 'aria-label': 'Difficulty' } });
+  for (const preset of SIEGE_PRESETS) {
+    const button = el('button', {
+      className: 'siege-preset',
+      attrs: {
+        type: 'button',
+        'data-siege-preset': preset.id,
+        title: preset.description,
+        ...(onChange ? {} : { disabled: '' }),
+      },
+    }, el('strong', { text: preset.name }), el('small', { text: `${preset.options.siege_queens} queens` }));
+    if (onChange) {
       button.addEventListener('click', () => {
         if (values.siege_preset !== preset.id) apply(preset.options);
       });
-      bindings.push(() => button.setAttribute('aria-pressed', String(values.siege_preset === preset.id)));
-      choices.append(button);
     }
-    panel.append(choices);
+    bindings.push(() => button.setAttribute('aria-pressed', String(values.siege_preset === preset.id)));
+    choices.append(button);
   }
+  panel.append(choices);
   panel.append(description, el('div', {
     className: 'siege-note',
     text: 'Advanced constructors unlock T3 and T4 economy buildings on every preset.',
@@ -154,15 +162,16 @@ export function renderSiegeOptions(
     return el('label', { className: 'siege-toggle' }, input,
       el('span', {}, el('strong', { text: label }), el('small', { text: hint })));
   }
+  const economyHelpId = 'siege-economy-help';
   const economy = el('select', {
-    className: 'input', attrs: { 'data-siege-option': 'siege_economy' },
+    className: 'input', attrs: { 'data-siege-option': 'siege_economy', 'aria-describedby': economyHelpId },
   }, el('option', { text: 'Classic', attrs: { value: 'classic' } }),
   el('option', { text: 'Evolving', attrs: { value: 'evolving' } }));
   bind(economy, () => set('siege_economy', economy.value), () => { economy.value = values.siege_economy; });
 
   const tuningInfo = el('small');
   panel.append(section('Match settings', tuningInfo,
-    el('strong', { className: 'siege-title', text: 'Raptors' }),
+    el('h3', { className: 'siege-title', text: 'Raptors' }),
     el('div', { className: 'siege-grid' },
       number('siege_queens', 'Queens', ''),
       number('siege_queen_hp', 'Queen health'),
@@ -170,15 +179,17 @@ export function renderSiegeOptions(
       number('siege_spawn', 'Wave size'),
     ),
     el('div', { className: 'siege-note', text: 'Large waves and high queen counts can slow the game for everyone.' }),
-    el('strong', { className: 'siege-title', text: 'Allied team' }),
+    el('h3', { className: 'siege-title', text: 'Allied team' }),
     el('div', { className: 'siege-grid' },
       number('siege_grace', 'Grace period', 'min'),
       number('siege_income', 'Income'),
       number('siege_build', 'Build speed'),
       number('siege_range', 'Build range'),
     ),
-    el('label', { className: 'siege-economy' }, 'Economy', economy,
-      el('small', { text: 'Evolving adds 5% income per minute, up to +100%.' })),
+    el('div', { className: 'siege-economy' },
+      el('label', {}, 'Economy', economy),
+      el('small', { attrs: { id: economyHelpId }, text: 'Evolving adds 5% income per minute, up to +100%.' }),
+    ),
     toggle('siege_conversion_only', 'Conversion only', 'Disable all metal extractors. Build energy converters to turn surplus power into metal.'),
     el('div', { className: 'siege-grid' },
       toggle('siege_support', 'Support powers', 'Every 100 seconds, repair your forces or request supplies.'),

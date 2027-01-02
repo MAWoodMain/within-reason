@@ -78,7 +78,7 @@ export class MobaHost {
     };
   }
 
-  append(form: HTMLFormElement): void {
+  append(form: HTMLElement): void {
     const heroCard = lobbyCover({
       art: 'moba',
       kicker: `${MOBA_MAP_NAME}  /  Up to 5v5`,

@@ -8,9 +8,10 @@ import {
 import { el } from '../dom.js';
 import '../scav-briefing.css';
 
-function duration(seconds: number): string {
-  const min = Math.floor(seconds / 60);
-  const sec = seconds % 60;
+export function formatScavDuration(seconds: number): string {
+  const whole = Math.round(seconds);
+  const min = Math.floor(whole / 60);
+  const sec = whole % 60;
   if (!min) return `${sec}s`;
   return sec ? `${min}m ${sec}s` : `${min} min`;
 }
@@ -60,8 +61,8 @@ export function scavBriefing(options: Record<string, string>, locked: boolean): 
         el('dl', {},
           stat('Preset', preset?.name ?? 'Custom'),
           stat('Difficulty', difficultyName ?? settings.scav_difficulty),
-          stat('Build time', duration(graceSeconds)),
-          stat(bossLabel, `~${duration(bossSeconds)}`),
+          stat('Build time', formatScavDuration(graceSeconds)),
+          stat(bossLabel, `~${formatScavDuration(bossSeconds)}`),
         ),
         settingsButton,
       ),

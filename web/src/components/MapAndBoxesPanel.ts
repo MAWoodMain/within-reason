@@ -34,6 +34,11 @@ import {
   type SyntheticBoxPreset,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
+import {
+  captureFocus,
+  clampPopoverToViewport,
+  restoreFocus,
+} from '../features/lobby/focusGuard.js';
 import { drawStartBoxes } from '../features/lobby/maps/drawStartBoxes.js';
 import { attachStartBoxEditor, editStartBoxes, type StartBoxDrag } from '../features/lobby/maps/startBoxEditor.js';
 import { mobaRiftCard } from '../features/lobby/maps/mobaRiftCard.js';
@@ -97,6 +102,9 @@ export class MapAndBoxesPanel {
   private minimapImageFailed = false;
 
   private drag: StartBoxDrag | null = null;
+  private deferredRenderArgs: { state: RoomState; token: string; canEdit: boolean } | null = null;
+  private drawMode: 'rect' | 'lasso' = 'rect';
+  private coordsEditorOpen = false;
   private isShiftHeld = false;
   private latestLocked = true;
   private shiftKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
@@ -185,7 +193,8 @@ export class MapAndBoxesPanel {
     this.detachInfoListeners();
   }
 
-  private setInfoOpen(open: boolean): void {
+  private setInfoOpen(open: boolean, restoreTrigger = false): void {
+    const wasOpen = this.infoOpen;
     this.infoOpen = open;
     if (this.infoBtnEl) {
       this.infoBtnEl.setAttribute('aria-expanded', String(open));
@@ -193,11 +202,20 @@ export class MapAndBoxesPanel {
     }
     if (this.infoPopoverEl) {
       this.infoPopoverEl.hidden = !open;
+      if (open) {
+        clampPopoverToViewport(this.infoPopoverEl);
+        if (!wasOpen) {
+          this.infoPopoverEl.focus?.({ preventScroll: true });
+        }
+      }
     }
     if (open) {
       this.attachInfoListeners();
     } else {
       this.detachInfoListeners();
+      if (wasOpen && restoreTrigger) {
+        this.infoBtnEl?.focus?.({ preventScroll: true });
+      }
     }
   }
 
@@ -222,7 +240,8 @@ export class MapAndBoxesPanel {
     if (!this.infoKeyHandler) {
       this.infoKeyHandler = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && this.infoOpen && !this.picker.isOpen) {
-          this.setInfoOpen(false);
+          e.preventDefault();
+          this.setInfoOpen(false, true);
         }
       };
       document.addEventListener('keydown', this.infoKeyHandler);
@@ -407,6 +426,28 @@ export class MapAndBoxesPanel {
   }
 
   render(state: RoomState, token: string, canEdit: boolean): void {
+    // Defer canvas DOM replacement while an interactive start-box drag is active
+    // so incoming WebSocket state broadcasts never cancel pointer gestures.
+    if (
+      this.drag !== null &&
+      this.minimapCanvas &&
+      state.mode === 'custom' &&
+      state.customLobby &&
+      !isMobaRoom(state) &&
+      !isTdRoom(state) &&
+      !isRtdRoom(state) &&
+      !isLastTollRoom(state)
+    ) {
+      this.deferredRenderArgs = { state, token, canEdit };
+      this.latestState = state;
+      this.latestToken = token;
+      this.latestCanEdit = canEdit;
+      this.drawCanvas();
+      return;
+    }
+    this.deferredRenderArgs = null;
+
+    const focusSnap = captureFocus(this.root);
     this.latestState = state;
     this.latestToken = token;
     this.latestCanEdit = canEdit;
@@ -450,6 +491,7 @@ export class MapAndBoxesPanel {
           id => this.props.onSetModOptions?.({ updates: { td_layout: id } }),
         ));
       }
+      restoreFocus(this.root, focusSnap);
       return;
     }
 
@@ -504,10 +546,11 @@ export class MapAndBoxesPanel {
 
     // Header: Map info + Browse Maps + StartPosType
     const browseBtn = el('button', {
-      className: 'btn btn-primary btn-sm',
+      className: 'btn btn-secondary btn-sm',
       text: 'Browse Maps',
       attrs: {
         type: 'button',
+        'data-focus-key': 'map-browse-btn',
         ...(mapLocked
           ? {
               disabled: '',
@@ -595,6 +638,7 @@ export class MapAndBoxesPanel {
         type: 'button',
         'aria-label': 'Technical match details',
         'aria-expanded': String(this.infoOpen),
+        'data-focus-key': 'map-meta-info-btn',
         title: `${custom.mapName} · ${custom.gameType} · Engine ${custom.engineVersion}`,
       },
     });
@@ -607,6 +651,7 @@ export class MapAndBoxesPanel {
       className: 'map-meta-info-popover',
       attrs: {
         role: 'region',
+        tabindex: '-1',
         'aria-label': 'Technical match details',
       },
     },
@@ -620,7 +665,7 @@ export class MapAndBoxesPanel {
     });
     infoBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.setInfoOpen(!this.infoOpen);
+      this.setInfoOpen(!this.infoOpen, true);
     });
 
     const infoWrap = el('div', { className: 'map-meta-info-wrap' }, infoBtn, infoPopover);
@@ -661,6 +706,12 @@ export class MapAndBoxesPanel {
         metaLine,
       ),
       el('div', { className: 'custom-map-actions' },
+        !canEdit
+          ? el('span', {
+              className: 'meta-chip view-only-badge',
+              text: 'View only · Host controls rules',
+            })
+          : null,
         fixedStartMode
           ? el('span', { className: 'field-label-inline', text: 'Choose starts in game' })
           : el('label', { className: 'startpos-field' },
@@ -679,29 +730,54 @@ export class MapAndBoxesPanel {
 
     const canvasCol = el('div', { className: 'startbox-canvas-col' });
     const canvasWrap = el('div', { className: 'startbox-canvas-wrap' });
+    const dims = this.getMapDims();
+    const mapAspect = Math.max(0.65, Math.min(2.2, dims.w / Math.max(1, dims.h)));
     const canvas = el('canvas', {
-      className: `startbox-canvas ${!locked ? 'is-editable' : ''} ${!locked && this.isShiftHeld ? 'is-lasso-ready' : ''}`,
+      className: `startbox-canvas ${!locked ? 'is-editable' : ''} ${!locked && (this.isShiftHeld || this.drawMode === 'lasso') ? 'is-lasso-ready' : ''}`,
       attrs: {
         role: 'img',
         'aria-label': `Start boxes on ${catalogEntry?.displayName || custom.mapName}`,
       },
     });
+    canvas.style.aspectRatio = String(mapAspect);
     this.minimapCanvas = canvas;
     this.drag = null;
     if (!locked) {
+      const flushDeferredRender = () => {
+        const pending = this.deferredRenderArgs;
+        this.deferredRenderArgs = null;
+        if (pending) {
+          this.render(pending.state, pending.token, pending.canEdit);
+        }
+      };
       attachStartBoxEditor(canvas, {
         dimensions: () => this.getMapDims(),
         onShift: () => this.updateShiftState(true),
+        getMode: () => this.drawMode,
         preview: drag => {
           if (this.minimapCanvas !== canvas) return;
           this.drag = drag;
           this.drawCanvas();
+          if (drag === null) {
+            flushDeferredRender();
+          }
         },
         commit: drag => {
           if (this.minimapCanvas !== canvas) return;
           this.drag = null;
-          const teams = editStartBoxes(custom.allyTeams, this.selectedEditTeamIdx, this.selectedLayout(custom), drag);
-          if (!teams) return this.drawCanvas();
+          const activeCustom = this.latestState?.customLobby ?? custom;
+          const teams = editStartBoxes(
+            activeCustom.allyTeams,
+            this.selectedEditTeamIdx,
+            this.selectedLayout(activeCustom),
+            drag,
+          );
+          if (!teams) {
+            this.drawCanvas();
+            flushDeferredRender();
+            return;
+          }
+          this.deferredRenderArgs = null;
           this.props.onUpdateCustomConfig({
             allyTeams: teams, startBoxPresetIndex: null, startBoxesSetEncoded: null,
           });
@@ -712,13 +788,46 @@ export class MapAndBoxesPanel {
     canvasCol.append(canvasWrap);
     if (showPlanner && this.overlayBar) canvasCol.append(this.overlayBar);
     if (!locked) {
+      const drawModeGroup = el('div', {
+        className: 'startbox-draw-mode-group',
+        attrs: { role: 'group', 'aria-label': 'Start box draw mode' },
+      });
+      const modes: Array<{ id: 'rect' | 'lasso'; label: string }> = [
+        { id: 'rect', label: 'Rectangle' },
+        { id: 'lasso', label: 'Free-Draw' },
+      ];
+      for (const m of modes) {
+        const active = this.drawMode === m.id;
+        const btn = el('button', {
+          className: `btn btn-xs ${active ? 'btn-secondary is-active-tool' : 'btn-ghost'} startbox-mode-btn`,
+          text: m.label,
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(active),
+            'data-draw-mode': m.id,
+            'data-focus-key': `startbox-mode-${m.id}`,
+          },
+        });
+        btn.addEventListener('click', () => {
+          if (this.drawMode === m.id) return;
+          this.drawMode = m.id;
+          this.render(state, token, canEdit);
+        });
+        drawModeGroup.append(btn);
+      }
+
       canvasCol.append(
         el(
-          'p',
-          { className: 'startbox-map-caption' },
-          'Drag to draw a box · Hold ',
-          el('kbd', { text: 'Shift' }),
-          ' to free-draw a custom shape',
+          'div',
+          { className: 'startbox-map-tools-row' },
+          drawModeGroup,
+          el(
+            'p',
+            { className: 'startbox-map-caption' },
+            'Drag on map · Hold ',
+            el('kbd', { text: 'Shift' }),
+            ' for free-draw',
+          ),
         ),
       );
     }
@@ -749,6 +858,11 @@ export class MapAndBoxesPanel {
     body.append(canvasCol, controlsCol);
     panel.append(body);
     this.root.append(panel);
+
+    if (this.infoOpen && this.infoPopoverEl) {
+      clampPopoverToViewport(this.infoPopoverEl);
+    }
+    restoreFocus(this.root, focusSnap);
 
     window.requestAnimationFrame(() => {
       this.drawCanvas();
@@ -822,12 +936,110 @@ export class MapAndBoxesPanel {
     }
 
     if (!locked) {
+      const selectedTeam = custom.allyTeams[this.selectedEditTeamIdx];
+      const selectedLabel = getTeamLabel(this.selectedEditTeamIdx, selectedTeam);
       teamSelectorBlock.append(
         el('p', {
           className: 'hint-note',
-          text: `Click & drag on the map to draw the start box for ${getTeamLabel(this.selectedEditTeamIdx, custom.allyTeams[this.selectedEditTeamIdx])}.`,
+          text: `Click & drag on the map to draw the start box for ${selectedLabel}.`,
         }),
       );
+
+      if (selectedTeam) {
+        const coordsDetails = el('details', {
+          className: 'startbox-coords-details',
+          attrs: this.coordsEditorOpen ? { open: '' } : undefined,
+        });
+        coordsDetails.addEventListener('toggle', () => {
+          this.coordsEditorOpen = coordsDetails.open;
+        });
+        coordsDetails.append(
+          el('summary', {
+            className: 'startbox-coords-summary',
+            text: `Edit ${selectedLabel} coordinates (%)`,
+          }),
+        );
+        const coordsForm = el('form', { className: 'startbox-coords-form' });
+        const box = clampStartBoxRect(selectedTeam.startBox);
+        const makeCoordInput = (
+          key: 'left' | 'top' | 'right' | 'bottom',
+          label: string,
+          val: number,
+        ) => {
+          const id = `startbox-coord-${key}`;
+          const input = el('input', {
+            className: 'input input-xs startbox-coord-input',
+            attrs: {
+              id,
+              name: key,
+              type: 'number',
+              min: '0',
+              max: '100',
+              step: '1',
+              value: String(Math.round(val * 100)),
+              'aria-label': `${selectedLabel} ${label} percent`,
+            },
+          });
+          input.value = String(Math.round(val * 100));
+          return {
+            input,
+            field: el(
+              'label',
+              { className: 'startbox-coord-field', attrs: { for: id } },
+              el('span', { className: 'startbox-coord-label', text: label }),
+              input,
+            ),
+          };
+        };
+        const leftCtrl = makeCoordInput('left', 'Left %', box.left);
+        const topCtrl = makeCoordInput('top', 'Top %', box.top);
+        const rightCtrl = makeCoordInput('right', 'Right %', box.right);
+        const bottomCtrl = makeCoordInput('bottom', 'Bottom %', box.bottom);
+        const applyBoxBtn = el('button', {
+          className: 'btn btn-secondary btn-xs',
+          text: 'Apply Box',
+          attrs: { type: 'submit', 'data-focus-key': 'startbox-coords-apply' },
+        });
+        coordsForm.append(
+          el(
+            'div',
+            { className: 'startbox-coords-grid' },
+            leftCtrl.field,
+            topCtrl.field,
+            rightCtrl.field,
+            bottomCtrl.field,
+          ),
+          applyBoxBtn,
+        );
+        coordsForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const l = Number(leftCtrl.input.value) / 100;
+          const t = Number(topCtrl.input.value) / 100;
+          const r = Number(rightCtrl.input.value) / 100;
+          const b = Number(bottomCtrl.input.value) / 100;
+          if (![l, t, r, b].every(Number.isFinite)) return;
+          const clamped = clampStartBoxRect({
+            left: Math.min(l, r),
+            top: Math.min(t, b),
+            right: Math.max(l, r),
+            bottom: Math.max(t, b),
+          });
+          const allyTeams: CustomAllyTeamConfig[] = custom.allyTeams.map(
+            (tm, i) => {
+              if (i !== this.selectedEditTeamIdx) return tm;
+              const { startPoly: _drop, ...rest } = tm;
+              return { ...rest, startBox: clamped };
+            },
+          );
+          this.props.onUpdateCustomConfig({
+            allyTeams,
+            startBoxPresetIndex: null,
+            startBoxesSetEncoded: null,
+          });
+        });
+        coordsDetails.append(coordsForm);
+        teamSelectorBlock.append(coordsDetails);
+      }
     }
     controlsCol.append(isGlasswakeRoom(state) ? glasswakeBriefing() : teamSelectorBlock);
 
@@ -848,9 +1060,13 @@ export class MapAndBoxesPanel {
             ? `${set.startboxes.length}-Team (${set.maxPlayersPerStartbox}/box)`
             : `${set.startboxes.length}-Team`;
           const btn = el('button', {
-            className: `btn btn-xs ${isActive ? 'btn-primary' : 'btn-secondary'}`,
+            className: `btn btn-xs btn-secondary${isActive ? ' is-active-preset' : ''}`,
             text: label,
-            attrs: { type: 'button' },
+            attrs: {
+              type: 'button',
+              'aria-pressed': String(isActive),
+              'data-focus-key': `map-layout-preset-${idx}`,
+            },
           });
           btn.addEventListener('click', () => {
             if (isScav) {

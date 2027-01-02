@@ -82,10 +82,16 @@ export class LobbyChat {
   private fabIconEl: HTMLElement | null = null;
   private fabLabelEl: HTMLElement | null = null;
   private unreadBadgeEl: HTMLElement | null = null;
+  private liveStatusEl: HTMLElement | null = null;
+  private newMessagesBtn: HTMLButtonElement | null = null;
   private renderedIds = new Set<string>();
+  private renderedOrder: string[] = [];
 
   private readonly handleWindowKeyDown = (e: KeyboardEvent): void => {
     if (e.key === 'Escape' && this.isOpen) {
+      if (typeof document !== 'undefined' && document.querySelector?.('dialog[open]')) {
+        return;
+      }
       e.preventDefault();
       this.setOpen(false);
       this.fabBtn?.focus();
@@ -98,11 +104,28 @@ export class LobbyChat {
     window.addEventListener('keydown', this.handleWindowKeyDown);
   }
 
+  private isNearBottom(): boolean {
+    if (!this.listEl) return true;
+    const { scrollHeight, scrollTop, clientHeight } = this.listEl;
+    if (scrollHeight <= clientHeight) return true;
+    return scrollHeight - scrollTop - clientHeight <= 48;
+  }
+
+  private scrollToBottom(): void {
+    if (this.listEl) {
+      this.listEl.scrollTop = this.listEl.scrollHeight;
+    }
+    if (this.newMessagesBtn) {
+      this.newMessagesBtn.hidden = true;
+    }
+  }
+
   private ensureBuilt(): void {
     if (this.listEl && this.inputEl && this.popoverEl && this.fabBtn) return;
 
     clearChildren(this.root);
     this.renderedIds.clear();
+    this.renderedOrder = [];
 
     this.countEl = el('span', { className: 'ready-counter chat-count-chip', text: '0' });
 
@@ -124,6 +147,22 @@ export class LobbyChat {
       className: 'chat-message-list',
       attrs: { role: 'log', 'aria-live': 'polite', 'aria-label': 'Lobby chat' },
     });
+    this.listEl.addEventListener('scroll', () => {
+      if (this.isNearBottom() && this.newMessagesBtn) {
+        this.newMessagesBtn.hidden = true;
+      }
+    });
+
+    const newMessagesBtn = el('button', {
+      className: 'btn btn-secondary btn-xs chat-new-messages-btn',
+      text: 'New messages ↓',
+      attrs: { type: 'button' },
+    });
+    newMessagesBtn.hidden = true;
+    newMessagesBtn.addEventListener('click', () => {
+      this.scrollToBottom();
+    });
+    this.newMessagesBtn = newMessagesBtn;
 
     const form = el('form', { className: 'chat-input-form' });
     const input = el('input', {
@@ -134,6 +173,11 @@ export class LobbyChat {
         placeholder: 'Send a message to lobby…',
         'aria-label': 'Lobby chat message',
       },
+    });
+    input.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) {
+        e.preventDefault();
+      }
     });
     this.inputEl = input;
 
@@ -164,6 +208,13 @@ export class LobbyChat {
       closeBtn,
     );
 
+    const listWrap = el(
+      'div',
+      { className: 'chat-list-wrap' },
+      this.listEl,
+      newMessagesBtn,
+    );
+
     this.popoverEl = el('section', {
       className: 'panel chat-popover',
       attrs: {
@@ -173,7 +224,7 @@ export class LobbyChat {
       },
     },
       header,
-      this.listEl,
+      listWrap,
       form,
     );
     this.popoverEl.inert = !this.isOpen;
@@ -183,8 +234,14 @@ export class LobbyChat {
     this.unreadBadgeEl = el('span', {
       className: 'chat-unread-badge',
       text: '0',
+      attrs: { 'aria-hidden': 'true' },
     });
     this.unreadBadgeEl.hidden = true;
+
+    this.liveStatusEl = el('div', {
+      className: 'visually-hidden chat-live-status',
+      attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true' },
+    });
 
     this.fabBtn = el('button', {
       className: 'chat-fab',
@@ -203,7 +260,7 @@ export class LobbyChat {
       this.setOpen(!this.isOpen);
     });
 
-    this.root.append(this.popoverEl, this.fabBtn);
+    this.root.append(this.popoverEl, this.liveStatusEl, this.fabBtn);
     this.syncOpenUi();
   }
 
@@ -216,13 +273,9 @@ export class LobbyChat {
     this.syncOpenUi();
 
     if (open) {
-      if (this.listEl) {
-        this.listEl.scrollTop = this.listEl.scrollHeight;
-      }
+      this.scrollToBottom();
       window.requestAnimationFrame(() => {
-        if (this.listEl) {
-          this.listEl.scrollTop = this.listEl.scrollHeight;
-        }
+        this.scrollToBottom();
         this.inputEl?.focus({ preventScroll: true });
       });
     }
@@ -235,12 +288,18 @@ export class LobbyChat {
       this.popoverEl.inert = !this.isOpen;
     }
 
+    const showUnread = !this.isOpen && this.unreadCount > 0;
+
     if (this.fabBtn) {
       this.fabBtn.classList.toggle('is-open', this.isOpen);
       this.fabBtn.setAttribute('aria-expanded', String(this.isOpen));
       this.fabBtn.setAttribute(
         'aria-label',
-        this.isOpen ? 'Close lobby chat' : 'Open lobby chat',
+        this.isOpen
+          ? 'Close lobby chat'
+          : showUnread
+            ? `Open lobby chat (${this.unreadCount} unread message${this.unreadCount === 1 ? '' : 's'})`
+            : 'Open lobby chat',
       );
     }
 
@@ -254,16 +313,17 @@ export class LobbyChat {
     }
 
     if (this.unreadBadgeEl) {
-      const showUnread = !this.isOpen && this.unreadCount > 0;
       this.unreadBadgeEl.hidden = !showUnread;
       if (showUnread) {
         const display = this.unreadCount > 99 ? '99+' : String(this.unreadCount);
         this.unreadBadgeEl.textContent = display;
-        this.unreadBadgeEl.setAttribute(
-          'aria-label',
-          `${this.unreadCount} unread message${this.unreadCount === 1 ? '' : 's'}`,
-        );
       }
+    }
+
+    if (this.liveStatusEl) {
+      this.liveStatusEl.textContent = showUnread
+        ? `${this.unreadCount} unread lobby chat message${this.unreadCount === 1 ? '' : 's'}`
+        : '';
     }
   }
 
@@ -275,6 +335,7 @@ export class LobbyChat {
       if (this.renderedIds.size > 0 || this.listEl.children.length === 0) {
         clearChildren(this.listEl);
         this.renderedIds.clear();
+        this.renderedOrder = [];
         this.listEl.append(
           el('li', {
             className: 'chat-empty',
@@ -283,28 +344,39 @@ export class LobbyChat {
         );
       }
       if (this.countEl) this.countEl.textContent = '0';
+      if (this.newMessagesBtn) this.newMessagesBtn.hidden = true;
       this.hasInitializedHistory = true;
       return;
     }
 
-    // Check if current list matches prefix; if reset/replaced, rebuild list
-    const needsFullSync =
-      messages.length < this.renderedIds.size ||
-      messages.some((m) => !this.renderedIds.has(m.id));
+    const wasNearBottom = this.isNearBottom();
+    const prevIds = new Set(this.renderedOrder);
 
-    if (needsFullSync && this.renderedIds.size > 0) {
+    // Only do a full sync when previously rendered IDs are no longer a prefix of `messages`.
+    const needsFullSync =
+      this.renderedOrder.length > 0 &&
+      (messages.length < this.renderedOrder.length ||
+        this.renderedOrder.some((id, idx) => messages[idx]?.id !== id));
+
+    if (needsFullSync) {
       clearChildren(this.listEl);
       this.renderedIds.clear();
+      this.renderedOrder = [];
     } else if (this.renderedIds.size === 0) {
       clearChildren(this.listEl);
     }
 
-    let newCount = 0;
+    let appendedCount = 0;
+    let trulyNewCount = 0;
     for (const msg of messages) {
       if (!this.renderedIds.has(msg.id)) {
         this.listEl.append(this.buildMessageRow(msg));
         this.renderedIds.add(msg.id);
-        newCount += 1;
+        this.renderedOrder.push(msg.id);
+        appendedCount += 1;
+        if (!prevIds.has(msg.id)) {
+          trulyNewCount += 1;
+        }
       }
     }
 
@@ -312,14 +384,18 @@ export class LobbyChat {
       this.countEl.textContent = String(messages.length);
     }
 
-    if (this.hasInitializedHistory && newCount > 0 && !this.isOpen) {
-      this.unreadCount += newCount;
+    if (this.hasInitializedHistory && trulyNewCount > 0 && !this.isOpen) {
+      this.unreadCount += trulyNewCount;
       this.syncOpenUi();
     }
     this.hasInitializedHistory = true;
 
-    if (newCount > 0) {
-      this.listEl.scrollTop = this.listEl.scrollHeight;
+    if (appendedCount > 0) {
+      if (!this.isOpen || wasNearBottom) {
+        this.scrollToBottom();
+      } else if (trulyNewCount > 0 && this.newMessagesBtn) {
+        this.newMessagesBtn.hidden = false;
+      }
     }
   }
 
@@ -328,12 +404,15 @@ export class LobbyChat {
     if (!this.listEl) return;
     if (this.renderedIds.has(msg.id)) return;
 
+    const wasNearBottom = this.isNearBottom();
+
     if (this.renderedIds.size === 0) {
       clearChildren(this.listEl);
     }
 
     this.listEl.append(this.buildMessageRow(msg));
     this.renderedIds.add(msg.id);
+    this.renderedOrder.push(msg.id);
     this.hasInitializedHistory = true;
 
     if (this.countEl) {
@@ -343,8 +422,10 @@ export class LobbyChat {
     if (!this.isOpen) {
       this.unreadCount += 1;
       this.syncOpenUi();
-    } else {
-      this.listEl.scrollTop = this.listEl.scrollHeight;
+    } else if (wasNearBottom) {
+      this.scrollToBottom();
+    } else if (this.newMessagesBtn) {
+      this.newMessagesBtn.hidden = false;
     }
   }
 
@@ -359,7 +440,10 @@ export class LobbyChat {
     this.fabIconEl = null;
     this.fabLabelEl = null;
     this.unreadBadgeEl = null;
+    this.liveStatusEl = null;
+    this.newMessagesBtn = null;
     this.renderedIds.clear();
+    this.renderedOrder = [];
   }
 
   private buildMessageRow(msg: LobbyChatMessage): HTMLLIElement {

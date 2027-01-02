@@ -98,7 +98,7 @@ function selector(
       const unavailable = chapter > limit;
       let label = LAST_TOLL_TITLES[chapter - 1] + (chapter <= (completed ?? 0) ? ' ✓' : '');
       if (chapter > personal) label = chapter === 1 ? 'Unavailable' : 'Locked · Win mission ' + (chapter - 1);
-      else if (unavailable) label = 'Locked for this group';
+      else if (unavailable) label = `${label} (Locked for this group)`;
       group.append(el('option', {
         text: value.padStart(2, '0') + ' · ' + label,
         attrs: { value, ...(unavailable ? { disabled: '' } : {}) },

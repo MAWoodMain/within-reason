@@ -56,6 +56,9 @@ export function rtdSettings(
   onChange: (key: keyof typeof rtdDefaults, value: string) => void,
 ): HTMLElement {
   const settings = el('div', { className: 'rtd-settings' });
+  if (locked) {
+    settings.append(el('div', { className: 'rtd-locked-row' }, el('span', { className: 'meta-chip', text: 'Read only' })));
+  }
   const lengthLabels = new Map<string, HTMLElement>();
   for (const [key, label, values] of fields) {
     const group = el('fieldset', {}, el('legend', { text: label }));

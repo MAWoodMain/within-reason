@@ -1,6 +1,7 @@
 import '../roster.css';
 import { type BarAiCatalogEntry, type BarMapCatalogEntry, type RoomState } from '@within-reason/shared';
 import { clearChildren } from '../dom.js';
+import { captureFocus, restoreFocus } from '../features/lobby/focusGuard.js';
 import { type RosterBoardProps, rosterView, customRosterView, type DragState } from '../features/lobby/roster/rosterView.js';
 import { RosterPopovers } from '../features/lobby/roster/RosterPopovers.js';
 import { renderResumeLobby } from '../features/lobby/roster/replayRoster.js';
@@ -61,17 +62,23 @@ export class RosterBoard {
     isHost: boolean,
     isEditor = false,
   ): void {
+    const focusSnap = captureFocus(this.root);
     this.latestArgs = { state, currentMemberId, isHost, isEditor };
     clearChildren(this.root);
 
-    const view = rosterView(state, currentMemberId, isHost, isEditor, this.props);
+    const view = rosterView(state, currentMemberId, isHost, isEditor, this.props, this.popovers);
     if (state.mode === 'custom' && state.customLobby) {
       this.root.append(renderCustomLobby(customRosterView(
         view, this.popovers, this.drag, this.root, () => this.mapCatalog,
       )));
     } else {
-      this.popovers.reset();
+      this.popovers.resetPopoversOnly();
+      this.popovers.reconcileKick(state);
       this.root.append(renderResumeLobby(view));
+    }
+    const popoverHandledFocus = this.popovers.afterRender(this.root);
+    if (!popoverHandledFocus) {
+      restoreFocus(this.root, focusSnap);
     }
   }
 }

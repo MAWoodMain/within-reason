@@ -62,6 +62,7 @@ export function glasswakeSettings(
   },
     el('div', { className: 'gw-settings-header' },
       el('h2', { className: 'panel-title', text: 'Glasswake', attrs: { id: 'modoptions-heading' } }),
+      locked && el('span', { className: 'meta-chip', text: 'Read only' }),
       setting('gw_difficulty', 'Difficulty', GLASSWAKE_DIFFICULTIES),
       setting('gw_waves', 'Waves', GLASSWAKE_WAVES),
     ),

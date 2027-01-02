@@ -33,8 +33,8 @@ describe('AdminPortal helpers and component', () => {
 
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(512)).toBe('512 B');
-    expect(formatBytes(3.4 * 1024 ** 3)).toBe('3.4 GB');
-    expect(formatBytes(10 * 1024 ** 3)).toBe('10.0 GB');
+    expect(formatBytes(3.4 * 1024 ** 3)).toBe('3.4 GiB');
+    expect(formatBytes(10 * 1024 ** 3)).toBe('10.0 GiB');
 
     expect(
       formatMatchOutcome({
@@ -313,7 +313,10 @@ describe('AdminPortal helpers and component', () => {
 
     // 2. Storage bar + pinnedWarning + analytics + row rendered
     const dashboardText = collectText(rootNode);
-    expect(dashboardText).toContain('8.5 GB / 10.0 GB used (42 matches, 4 pinned)');
+    expect(dashboardText).toContain('8.5 GiB / 10.0 GiB used (42 matches, 4 pinned)');
+    const progressBar = rootNode.querySelector('.admin-storage-track');
+    expect(progressBar?.attrs['aria-label']).toBe('Archive storage budget');
+    expect(progressBar?.attrs['aria-valuetext']).toContain('8.5 GiB / 10.0 GiB');
     expect(dashboardText).toContain('Pinned matches exceed 80% of the archive budget');
     expect(dashboardText).toContain('TD Avg Wave');
     expect(rootNode.querySelector('.admin-tab-campaigns')?.textContent).toBe('Campaign balance');
@@ -377,13 +380,20 @@ describe('AdminPortal helpers and component', () => {
     expect(sampleMeta.tags).toEqual(['td', 'verified', 'wave19']);
     expect(collectText(rootNode)).toContain('Saved!');
 
-    // 7. Two-click delete confirm (first click arms, second click deletes)
+    // 7. Two-click delete confirm with Cancel and pinned warning
     const delBtn1 = rootNode.querySelector('.admin-delete-btn');
     expect(delBtn1?.textContent).toBe('Delete');
     delBtn1?.click();
     const delBtn2 = rootNode.querySelector('.admin-delete-btn');
     expect(delBtn2?.textContent).toBe('Confirm Delete?');
-    delBtn2?.click();
+    expect(rootNode.querySelector('.admin-delete-cancel-btn')).not.toBeNull();
+    expect(rootNode.querySelector('.admin-pinned-delete-warning')?.textContent).toBe('Pinned match!');
+    // Cancel disarms confirmation
+    rootNode.querySelector('.admin-delete-cancel-btn')?.click();
+    expect(rootNode.querySelector('.admin-delete-btn')?.textContent).toBe('Delete');
+    // Re-arm and confirm
+    rootNode.querySelector('.admin-delete-btn')?.click();
+    rootNode.querySelector('.admin-delete-btn')?.click();
     await flushMicrotasks();
     expect(
       fetchSpy.mock.calls.some(
@@ -692,4 +702,83 @@ it('opens direct admin pages and follows browser history without pushing duplica
     expect(view.querySelector('.admin-tab-accounts')?.attrs['aria-current']).toBe('page');
     expect(pushState).toHaveBeenCalledTimes(1);
   } finally { portal.destroy(); }
+});
+
+it('expands default desktop sections, filters pages in the rail, and routes in-panel admin links via SPA', async () => {
+  const { root } = createFakeDom();
+  const loc = { pathname: '/admin/matches', hash: '', search: '' };
+  const pushState = vi.fn((_data: unknown, _title: string, path: string) => {
+    const parsed = new URL(path, 'http://localhost');
+    loc.pathname = parsed.pathname;
+    loc.search = parsed.search;
+  });
+  Object.assign(window, {
+    innerWidth: 1280,
+    location: loc,
+    history: { pushState, replaceState: vi.fn() },
+  });
+  globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+    const u = String(url);
+    if (u === '/api/admin/auth/status') {
+      return Response.json({ configured: true, authenticated: true, accountsEnabled: true });
+    }
+    if (u === '/api/admin/storage') {
+      return Response.json({ usedBytes: 0, maxBytes: 1024, usageRatio: 0, matchCount: 0, pinnedCount: 0, pinnedBytes: 0, pinnedWarning: false });
+    }
+    if (u.startsWith('/api/admin/matches?')) {
+      return Response.json({ matches: [], total: 0, limit: 50, offset: 0 });
+    }
+    if (u.startsWith('/api/admin/analytics/summary')) {
+      return Response.json({ mode: 'all', days: 14, matchCount: 0, completedCount: 0, avgDurationSec: 0, reportCategoryCounts: {}, matchesWithErrors: 0, interviewCount: 0, avgFunRating: null, difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 } });
+    }
+    if (u === '/api/v1/monitor/status') {
+      return Response.json({ open: 2, samples: [], policy: { cpu: 80, disk: 80, memory: 80, days: 7, delay: 60 }, revision: 1, writable: true });
+    }
+    if (u === '/api/v1/monitor/automation') {
+      return Response.json({ revision: 1, stopped: false, offline: false, principal: 'admin', rules: {}, history: [], proposals: [{ id: 1, state: 'pending', action: 'backup', actor: 'agent', owner: 'other', revision: 1, expires: Date.now() + 60000 }] });
+    }
+    return Response.json({}, { status: 503 });
+  });
+
+  const portal = new AdminPortal(root);
+  const view = root as unknown as FakeNode;
+  try {
+    await portal.init();
+    await flushMicrotasks();
+
+    // Clarified navigation labels
+    expect(view.querySelector('.admin-tab-recovery')?.textContent).toBe('Database backups');
+    expect(view.querySelector('.admin-tab-backups')?.textContent).toBe('Settings snapshots');
+    expect(view.querySelector('.admin-tab-monitoring')?.textContent).toBe('Lobby metrics & alerts');
+    expect(view.querySelector('.admin-tab-diagnostics')?.textContent).toBe('Health probes');
+
+    // Empty archive distinguishes zero archived matches from filtered zero results
+    expect(collectText(view)).toContain('No matches archived yet. Completed matches appear here automatically.');
+
+    // Status strip shows open incidents and pending approvals
+    const stripText = collectText(view.querySelector('.admin-status-strip')!);
+    expect(stripText).toContain('2 open incidents');
+    expect(stripText).toContain('1 pending approval');
+
+    // Default desktop sections open
+    const details = view.querySelectorAll('details');
+    const openSummaries = details
+      .filter((d) => (d as unknown as { open?: boolean }).open)
+      .map((d) => d.querySelector('summary')?.textContent);
+    expect(openSummaries).toContain('Activity');
+    expect(openSummaries).toContain('Operations');
+    expect(openSummaries).toContain('Infrastructure');
+
+    // Quick-filter search jumps directly on Enter
+    const railSearch = view.querySelector('.admin-rail-search')!;
+    railSearch.value = 'Settings snapshots';
+    railSearch.dispatch('input');
+    expect(view.querySelector('.admin-tab-backups')?.hidden).toBe(false);
+    expect(view.querySelector('.admin-tab-players')?.hidden).toBe(true);
+    railSearch.dispatch('keydown', { key: 'Enter', preventDefault() {} });
+    expect(loc.pathname).toBe('/admin/backups');
+    expect(view.querySelector('.admin-tab-backups')?.attrs['aria-current']).toBe('page');
+  } finally {
+    portal.destroy();
+  }
 });

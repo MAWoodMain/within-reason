@@ -1,13 +1,14 @@
-.feedback { width:100%; max-width:1120px; margin:0 auto; min-width:0 }
-.feedback .ops-row { flex-wrap:wrap; gap:.9rem }
-.feedback-card,.feedback-preview { display:grid; gap:.7rem; border-left:3px solid var(--accent); padding:1rem; background:var(--bg-card) }
-.feedback-preview p { white-space:pre-line; line-height:1.5; margin:0 }
-.feedback-card .ops-row:first-child { justify-content:space-between }
-.feedback-state { text-transform:uppercase; font-size:.76rem; letter-spacing:.06em; color:var(--text-muted) }
-.feedback-state.state-open,.feedback-values.flagged { color:var(--accent) }
-.feedback-state.state-resolved { color:var(--green) }
-.feedback-values { display:grid; grid-template-columns:1.4fr repeat(3,1fr); gap:.45rem; padding:.5rem 0; border-bottom:1px solid var(--border) }
-.feedback-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr)); gap:.85rem }
-.feedback-fields label { display:grid; gap:.5rem }
-.feedback .input { width:100%; max-width:14rem }
-.feedback input[type=checkbox] { accent-color:var(--accent) }
+.feedback { width: 100%; min-width: 0; }
+.feedback .ops-row { flex-wrap: wrap; gap: 0.9rem; }
+.feedback-card, .feedback-preview { display: grid; gap: 0.7rem; border-left: 3px solid var(--accent); padding: 1rem; background: var(--bg-card); }
+.feedback-preview p { white-space: pre-line; line-height: 1.5; margin: 0; }
+.feedback-card .ops-row:first-child { justify-content: space-between; }
+.feedback-state { text-transform: uppercase; font-size: 0.76rem; letter-spacing: 0.06em; color: var(--text-muted); }
+.feedback-state.state-open, .feedback-values.flagged { color: var(--accent); }
+.feedback-state.state-resolved { color: var(--green); }
+.feedback-values { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 0.45rem; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.feedback-metric-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.feedback-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 0.85rem; }
+.feedback-fields label { display: grid; gap: 0.5rem; }
+.feedback .input { width: 100%; max-width: 14rem; }
+.feedback input[type="checkbox"] { accent-color: var(--accent); }

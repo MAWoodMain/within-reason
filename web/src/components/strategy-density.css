@@ -1,4 +1,7 @@
 .sl-density {
+  --sd-low: #2563eb;
+  --sd-mid: #38bdf8;
+  --sd-high: #f2a900;
   padding: 1rem;
   background: var(--bg-panel);
   border: 1px solid var(--border);
@@ -24,10 +27,23 @@
   display: grid;
   background-image: linear-gradient(to right, var(--muted-bg) 1px, transparent 1px),
                     linear-gradient(to bottom, var(--muted-bg) 1px, transparent 1px);
-  background-size: 12.5% 12.5%;
+  background-size: calc(100% / var(--grid-size, 8)) calc(100% / var(--grid-size, 8));
 }
-.sd-overlay span { border-radius: 25%; box-shadow: 0 0 .35rem var(--cortex); }
-.sd-overlay span:hover { outline: 2px solid var(--text); z-index: 1; }
+.sd-overlay .sd-cell {
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  border-radius: 25%;
+  box-shadow: 0 0 .35rem color-mix(in oklab, var(--sd-mid) 55%, transparent);
+}
+.sd-overlay .sd-cell:hover,
+.sd-overlay .sd-cell:focus-visible,
+.sd-overlay .sd-cell.is-selected {
+  outline: 2px solid var(--text);
+  z-index: 1;
+}
+.sd-inspect { margin: .5rem 0 0; font: 500 .8rem var(--font-mono); color: var(--text); }
+.sd-sectors { margin: .25rem 0 0; font-size: .78rem; color: var(--text-muted); }
 .sd-layers, .sd-legend, .sd-time { display: flex; align-items: center; gap: .4rem; }
 .sd-layers, .sd-time { flex-wrap: wrap; }
 .sd-layers button {
@@ -42,8 +58,21 @@
 .sd-time { margin: 1rem 0 .3rem; justify-content: space-between; }
 .sd-controls input { margin: 0; width: 100%; cursor: pointer; }
 .sd-legend { margin-top: .8rem; }
-.sd-legend span { flex: 1; height: .45rem; background: linear-gradient(90deg, var(--cortex), var(--accent)); }
+.sd-legend span { flex: 1; height: .45rem; background: linear-gradient(90deg, var(--sd-low), var(--sd-mid) 50%, var(--sd-high)); }
+.sd-legend span.is-single { flex: 0 0 1.25rem; background: var(--sd-high); }
+.sd-legend small[hidden] { display: none; }
 @media (max-width: 800px) {
   .sd-layout { grid-template-columns: minmax(0, 1fr); }
   .sl-density summary small { display: block; margin: .35rem 0 0; }
+}
+@media (forced-colors: active) {
+  .sd-layers button[aria-pressed="true"] {
+    border: 2px solid Highlight;
+    outline: 1px solid Highlight;
+  }
+  .sd-overlay .sd-cell,
+  .sd-legend span {
+    forced-color-adjust: none;
+    border: 1px solid CanvasText;
+  }
 }

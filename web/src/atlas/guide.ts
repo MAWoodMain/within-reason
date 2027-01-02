@@ -11,7 +11,7 @@ import {
   statNote,
 } from './catalog.js';
 import { comparison } from './compare.js';
-import { box, button, icon, tag } from './controls.js';
+import { box, button, enableLightDismiss, icon, tag } from './controls.js';
 import { factionLore, unitLore, type FactionLore } from './lore.js';
 import { picture } from './pictures.js';
 import { soundPlayer } from './sounds.js';
@@ -56,6 +56,7 @@ function modelStage(unit: AtlasUnit) {
   const status = box('fg-status', 'Loading model…');
   status.setAttribute('role', 'status');
   const expanded = el('dialog', { className: 'fg-expanded', attrs: { 'aria-label': unit.name } });
+  enableLightDismiss(expanded);
   const reset = button('Reset view', () => viewer?.reset(), icon('reset'));
   let rotating = false;
   const spin = button(
@@ -68,6 +69,22 @@ function modelStage(unit: AtlasUnit) {
     icon('spin'),
   );
   spin.setAttribute('aria-pressed', 'false');
+  const coarse = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+  let interactive = !coarse;
+  const interact = coarse
+    ? button('Interact with 3D', () => {
+        interactive = !interactive;
+        if (interact) {
+          interact.textContent = interactive ? 'Done with 3D' : 'Interact with 3D';
+          interact.setAttribute('aria-pressed', String(interactive));
+        }
+        viewer?.setInteractive(interactive);
+      })
+    : null;
+  if (interact) {
+    interact.className = 'fg-interact-btn';
+    interact.setAttribute('aria-pressed', 'false');
+  }
   const expand = button(
     'Expand model',
     () => {
@@ -82,9 +99,9 @@ function modelStage(unit: AtlasUnit) {
     },
     icon('expand'),
   );
-  const actions = box('fg-actions', spin, reset, expand);
+  const actions = box('fg-actions', interact ?? false, spin, reset, expand);
   const tools = box('fg-tools', box('fg-mode', icon('cube'), '3D model'), actions);
-  const help = box('fg-help', 'Drag to rotate · Scroll or pinch to zoom');
+  const help = box('fg-help', 'Drag or arrow keys to rotate · Scroll, pinch or +/− to zoom · Home to reset');
   const stage = box('fg-stage', canvas, status, tools, help);
   const element = box('fg-frame', stage, expanded);
   expanded.onclose = () => {
@@ -102,10 +119,16 @@ function modelStage(unit: AtlasUnit) {
   const faction = factionOf(unit);
   const viewer =
     unit.model &&
-    mountViewer(canvas, unit.model, faction.color, (state) => {
-      if (state === 'error') fallback();
-      else status.remove();
-    });
+    mountViewer(
+      canvas,
+      unit.model,
+      faction.color,
+      (state) => {
+        if (state === 'error') fallback();
+        else status.remove();
+      },
+      interactive,
+    );
   if (!viewer) fallback();
   return {
     element,
@@ -146,11 +169,14 @@ function unitType(unit: AtlasUnit) {
 export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): void; close(): void }) {
   let selected = byId.get(id) ?? byId.get(factions[0].lead)!;
   let kind = 'all';
+  let searchAllFactions = true;
   let disposeUnit = () => {};
   let pauseUnit = () => {};
   const detail = box('fg-detail');
   const compare = comparison(visit);
   const popout = new URLSearchParams(window.location.search).get('popout') === 'guide';
+  const compareBtn = button('Compare', () => compare.open(selected), icon('compare'), el('span', { text: 'Compare' }));
+  compareBtn.className = 'fg-compare-btn';
   const heading = box(
     'fg-heading',
     panel
@@ -163,10 +189,20 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
           el('span', { text: 'Minimize' }),
         )
       : popout
-        ? button('Close field guide', () => window.close(), icon('close'))
+        ? button(
+            'Close field guide',
+            () => {
+              window.close();
+              if (!window.closed) {
+                if (typeof window.location.assign === 'function') window.location.assign('/');
+                else window.location.href = '/';
+              }
+            },
+            icon('close'),
+          )
         : el('a', { attrs: { href: '/' } }, icon('back'), 'Lobbies'),
     el('h1', { text: 'Field guide' }),
-    button('Compare', () => compare.open(selected), icon('compare'), el('span', { text: 'Compare' })),
+    compareBtn,
   );
   if (panel) heading.append(button('Close field guide', panel.close, icon('close')));
   const nav = el('nav', {
@@ -176,17 +212,41 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
   for (const faction of factions) {
     const tab = button(
       faction.name,
-      () => visit(byId.get(faction.lead)!),
+      () => selectFaction(faction),
       icon(faction),
       el('span', { text: faction.label }),
     );
+    if (faction.name !== faction.label) tab.title = faction.name;
     tab.style.setProperty('--faction', faction.color);
     nav.append(tab);
   }
   const search = el('input', {
     attrs: { type: 'search', 'aria-label': 'Search all factions', placeholder: 'Search all factions' },
   });
+  const scope = box('fg-scope');
+  scope.setAttribute('role', 'group');
+  scope.setAttribute('aria-label', 'Search scope');
+  const scopeCurrent = button('This faction', () => {
+    searchAllFactions = false;
+    syncScope();
+    renderList();
+  });
+  const scopeAll = button('All factions', () => {
+    searchAllFactions = true;
+    syncScope();
+    renderList();
+  });
+  scope.append(scopeCurrent, scopeAll);
+  function syncScope() {
+    scopeCurrent.setAttribute('aria-pressed', String(!searchAllFactions));
+    scopeAll.setAttribute('aria-pressed', String(searchAllFactions));
+    const label = searchAllFactions ? 'Search all factions' : 'Search ' + factionOf(selected).label;
+    search.placeholder = label;
+    search.setAttribute('aria-label', label);
+  }
   const filters = box('fg-filters');
+  filters.setAttribute('role', 'group');
+  filters.setAttribute('aria-label', 'Filter by entry type');
   const list = box('fg-list');
   const count = el('span', { attrs: { 'aria-live': 'polite' } });
   const tier = el(
@@ -202,6 +262,7 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
     'aside',
     { className: 'fg-roster' },
     box('fg-search', icon('search'), search),
+    scope,
     filters,
     box('fg-index', count, tier),
     list,
@@ -218,16 +279,22 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
   search.oninput = renderList;
   const contents = box('fg-contents', aside, detail);
   host.replaceChildren(heading, nav, contents, compare.dialog);
-  function renderList() {
+  function filteredRoster() {
     const query = search.value.trim();
+    const useAll = Boolean(query && searchAllFactions);
     const shown = roster.filter(
       (u) =>
         (!tier.value || String(u.tier) === tier.value) &&
         (kind === 'all' || u.kind === kind) &&
-        (query ? matches(u, query) : u.faction === selected.faction),
+        (useAll ? matches(u, query) : u.faction === selected.faction && (!query || matches(u, query))),
     );
+    return { shown, useAll };
+  }
+  function renderList() {
+    syncScope();
+    const { shown, useAll } = filteredRoster();
     count.textContent =
-      (query ? 'All factions' : factionOf(selected).label) +
+      (useAll ? 'All factions' : factionOf(selected).label) +
       ' · ' +
       shown.length +
       ' ' +
@@ -237,11 +304,11 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
     );
     list.replaceChildren(
       ...shown.map((u) => {
-        const info = query ? factionOf(u).label + ' · ' + unitType(u) : unitType(u);
+        const info = useAll ? factionOf(u).label + ' · ' + unitType(u) : unitType(u);
         const btn = button(
           u.name,
           () => {
-            select(u);
+            select(u, 'push');
             if (detail.getBoundingClientRect().top < 0) host.scrollIntoView({ block: 'start' });
           },
           picture(u),
@@ -269,13 +336,14 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
     list.scrollLeft = 0;
   }
 
-  function visit(unit: AtlasUnit) {
-    kind = 'all';
-    search.value = '';
-    tier.value = '';
-    selected = unit;
+  function selectFaction(faction: (typeof factions)[number]) {
+    const lead = byId.get(faction.lead)!;
+    selected = lead;
+    const { shown } = filteredRoster();
+    const next = shown.includes(lead) ? lead : (shown[0] ?? lead);
+    selected = next;
     renderList();
-    select(unit);
+    select(next, 'push');
     const current = list.querySelector<HTMLElement>('[aria-current="true"]');
     if (current) {
       list.scrollTop = current.offsetTop;
@@ -284,10 +352,33 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
     host.scrollIntoView({ block: 'start' });
   }
 
-  function select(unit: AtlasUnit) {
+  function visit(unit: AtlasUnit) {
+    kind = 'all';
+    search.value = '';
+    tier.value = '';
+    selected = unit;
+    renderList();
+    select(unit, 'push');
+    const current = list.querySelector<HTMLElement>('[aria-current="true"]');
+    if (current) {
+      list.scrollTop = current.offsetTop;
+      list.scrollLeft = current.offsetLeft;
+    }
+    host.scrollIntoView({ block: 'start' });
+  }
+
+  function select(unit: AtlasUnit, historyMode: 'push' | 'replace' | 'none' = 'push') {
     disposeUnit();
     selected = unit;
-    if (!panel) history.replaceState(history.state, '', '#guide/' + unit.id);
+    if (!panel && historyMode !== 'none') {
+      const nextHash = '#guide/' + unit.id;
+      if (historyMode === 'push' && window.location.hash !== nextHash) {
+        history.pushState(history.state, '', nextHash);
+      } else {
+        history.replaceState(history.state, '', nextHash);
+      }
+    }
+    syncScope();
     const faction = factionOf(unit);
     host.style.setProperty('--faction', faction.color);
     factions.forEach((f, i) => nav.children[i].setAttribute('aria-pressed', String(f === faction)));
@@ -356,10 +447,31 @@ export function openGuide(host: HTMLElement, id: string, panel?: { minimize(): v
       el('p', { className: 'fg-fine', text: statNote }),
     );
   }
+  const onHistoryNav = () => {
+    const hash = window.location.hash;
+    if (!hash.startsWith('#guide/')) return;
+    const rawId = hash.slice('#guide/'.length);
+    let targetId = rawId;
+    try {
+      targetId = decodeURIComponent(rawId);
+    } catch {
+      // keep raw
+    }
+    const next = byId.get(targetId);
+    if (!next || next === selected) return;
+    const factionChanged = next.faction !== selected.faction;
+    selected = next;
+    if (factionChanged) renderList();
+    select(next, 'none');
+  };
+  if (!panel) {
+    window.addEventListener('popstate', onHistoryNav);
+  }
   renderList();
-  select(selected);
+  select(selected, 'replace');
   list.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   return () => {
+    if (!panel) window.removeEventListener('popstate', onHistoryNav);
     disposeUnit();
     compare.dialog.close();
   };

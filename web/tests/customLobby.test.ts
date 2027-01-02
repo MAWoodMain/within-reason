@@ -338,6 +338,7 @@ describe('Presets and faction selection', () => {
     expect(collectAllText(body)).not.toContain('The Pelagic Assembly faction');
     expect(collectAllText(body)).not.toContain('Union faction');
     findNodes(body, n => n.className.includes('cu-clear-all-btn'))[0].click();
+    findNodes(body, n => n.className.includes('cu-clear-all-confirm-btn'))[0].click();
     expect(update).toHaveBeenLastCalledWith({ enabledCustomUnits: all });
     findNodes(body, n => n.className.includes('cu-modal-done-btn'))[0].click();
 

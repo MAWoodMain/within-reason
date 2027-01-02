@@ -22,6 +22,20 @@ if (updateUrl || updateKey) {
 const profiles = require('../launcher/internal/launch/settings-profiles.json').map(({id, label}) => ({id, label}));
 fs.writeFileSync('server.json', JSON.stringify({origin, official: process.env.DESKTOP_RELEASE === 'true', updateUrl, updateKey, profiles}));
 fs.copyFileSync('../web/public/icon-512.png','icon.png');
+const fontFiles = [
+  ['rajdhani', 'rajdhani-latin-600-normal.woff2'],
+  ['rajdhani', 'rajdhani-latin-700-normal.woff2'],
+  ['inter', 'inter-latin-400-normal.woff2'],
+  ['inter', 'inter-latin-500-normal.woff2'],
+  ['inter', 'inter-latin-600-normal.woff2'],
+  ['jetbrains-mono', 'jetbrains-mono-latin-400-normal.woff2'],
+  ['jetbrains-mono', 'jetbrains-mono-latin-600-normal.woff2'],
+];
+fs.mkdirSync('fonts', { recursive: true });
+for (const [pkg, file] of fontFiles) {
+  const src = path.join('..', 'node_modules', '@fontsource', pkg, 'files', file);
+  if (fs.existsSync(src)) fs.copyFileSync(src, path.join('fonts', file));
+}
 const target = process.argv[2] || process.platform;
 if (!['linux', 'win32'].includes(target)) throw Error('Unknown build target.');
 const binary = 'within-reason-launcher' + (target === 'win32' ? '.exe' : '');

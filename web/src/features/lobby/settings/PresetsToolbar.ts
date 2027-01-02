@@ -67,8 +67,11 @@ export class PresetsToolbar {
   private presetStatus = '';
   private presetError = '';
   private saveDrawerOpen = false;
+  private pendingFocusSaveName = false;
   private saveName = '';
   private saveDesc = '';
+  private confirmingDeleteId: string | null = null;
+  private deleteConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
   private disposed = false;
 
@@ -78,8 +81,17 @@ export class PresetsToolbar {
     private readonly refresh: () => void,
   ) {}
 
+  private clearDeleteConfirm(): void {
+    this.confirmingDeleteId = null;
+    if (this.deleteConfirmTimer !== null) {
+      clearTimeout(this.deleteConfirmTimer);
+      this.deleteConfirmTimer = null;
+    }
+  }
+
   destroy(): void {
     this.disposed = true;
+    this.clearDeleteConfirm();
   }
 
   setPresets(presets: LobbyPreset[]): void {
@@ -150,6 +162,7 @@ export class PresetsToolbar {
     }
     select.addEventListener('change', () => {
       this.selectedPresetId = select.value;
+      this.clearDeleteConfirm();
       this.refresh();
     });
 
@@ -205,44 +218,99 @@ export class PresetsToolbar {
       });
       saveToggleBtn.addEventListener('click', () => {
         this.saveDrawerOpen = !this.saveDrawerOpen;
+        this.pendingFocusSaveName = this.saveDrawerOpen;
         this.presetError = '';
         this.refresh();
       });
 
       const canDelete = Boolean(selectedPreset && !selectedPreset.builtIn);
-      const deleteBtn = el('button', {
-        className: 'btn btn-ghost btn-sm',
-        text: 'Delete',
-        attrs: {
-          type: 'button',
-          ...(!canDelete || this.presetsBusy ? { disabled: '' } : {}),
-          title: canDelete
-            ? `Delete preset ${selectedPreset?.name}`
-            : 'Built-in presets cannot be deleted',
-        },
-      });
-      deleteBtn.addEventListener('click', async () => {
-        if (this.disposed || !selectedPreset || selectedPreset.builtIn || this.presetsBusy) return;
-        this.presetsBusy = true;
-        this.presetError = '';
-        this.refresh();
-        try {
-          await deletePreset(selectedPreset.id);
-          if (this.disposed) return;
-          const next = this.presets.filter((p) => p.id !== selectedPreset.id);
-          this.presets = next;
-          this.selectedPresetId = next[0]?.id ?? '';
-          this.presetStatus = `Deleted preset "${selectedPreset.name}".`;
-        } catch (err) {
-          this.presetError =
-            err instanceof Error
-              ? err.message
-              : 'Failed to delete preset';
-        } finally {
-          this.presetsBusy = false;
-          if (!this.disposed) this.refresh();
+      if (!canDelete || this.confirmingDeleteId !== selectedPreset?.id) {
+        if (this.confirmingDeleteId !== null && this.confirmingDeleteId !== selectedPreset?.id) {
+          this.clearDeleteConfirm();
         }
-      });
+      }
+
+      let deleteControl: HTMLElement;
+      if (
+        canDelete &&
+        selectedPreset &&
+        this.confirmingDeleteId === selectedPreset.id &&
+        !this.presetsBusy
+      ) {
+        const confirmDelBtn = el('button', {
+          className: 'btn btn-danger btn-sm preset-delete-confirm-btn',
+          text: 'Confirm delete?',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'preset-delete-confirm',
+          },
+        });
+        confirmDelBtn.addEventListener('click', async () => {
+          if (this.disposed || !selectedPreset || selectedPreset.builtIn || this.presetsBusy) return;
+          this.clearDeleteConfirm();
+          this.presetsBusy = true;
+          this.presetError = '';
+          this.refresh();
+          try {
+            await deletePreset(selectedPreset.id);
+            if (this.disposed) return;
+            const next = this.presets.filter((p) => p.id !== selectedPreset.id);
+            this.presets = next;
+            this.selectedPresetId = next[0]?.id ?? '';
+            this.presetStatus = `Deleted preset "${selectedPreset.name}".`;
+          } catch (err) {
+            this.presetError =
+              err instanceof Error
+                ? err.message
+                : 'Failed to delete preset';
+          } finally {
+            this.presetsBusy = false;
+            if (!this.disposed) this.refresh();
+          }
+        });
+        const cancelDelBtn = el('button', {
+          className: 'btn btn-ghost btn-sm preset-delete-cancel-btn',
+          text: 'Cancel',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'preset-delete-cancel',
+          },
+        });
+        cancelDelBtn.addEventListener('click', () => {
+          this.clearDeleteConfirm();
+          this.refresh();
+        });
+        deleteControl = el(
+          'span',
+          { className: 'inline-confirm-group' },
+          confirmDelBtn,
+          cancelDelBtn,
+        );
+      } else {
+        const deleteBtn = el('button', {
+          className: 'btn btn-ghost btn-sm preset-delete-btn',
+          text: 'Delete',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'preset-delete',
+            ...(!canDelete || this.presetsBusy ? { disabled: '' } : {}),
+            title: canDelete
+              ? `Delete preset ${selectedPreset?.name}`
+              : 'Built-in presets cannot be deleted',
+          },
+        });
+        deleteBtn.addEventListener('click', () => {
+          if (this.disposed || !selectedPreset || selectedPreset.builtIn || this.presetsBusy) return;
+          this.clearDeleteConfirm();
+          this.confirmingDeleteId = selectedPreset.id;
+          this.deleteConfirmTimer = setTimeout(() => {
+            this.clearDeleteConfirm();
+            if (!this.disposed) this.refresh();
+          }, 10_000);
+          this.refresh();
+        });
+        deleteControl = deleteBtn;
+      }
 
       const importInput = el('input', {
         className: 'visually-hidden',
@@ -288,15 +356,45 @@ export class PresetsToolbar {
       });
 
       const importBtn = el('label', {
-        className: 'btn btn-ghost btn-sm',
+        className: 'btn btn-ghost btn-sm preset-import-label',
         text: 'Import Chobby JSON',
         attrs: { for: 'chobby-preset-import-input' },
       });
 
-      row.append(applyBtn, saveToggleBtn, deleteBtn, importInput, importBtn);
+      row.append(applyBtn, saveToggleBtn, deleteControl, importInput, importBtn);
     }
 
     wrap.append(row);
+
+    if (selectedPreset) {
+      const summaryParts: string[] = [];
+      if (selectedPreset.mapName) {
+        summaryParts.push(`Map: ${selectedPreset.mapName}`);
+      }
+      const modOptCount = Object.keys(selectedPreset.modOptions ?? {}).length;
+      if (modOptCount > 0) {
+        summaryParts.push(`${modOptCount} rule${modOptCount === 1 ? '' : 's'}`);
+      }
+      const unitCount = selectedPreset.enabledCustomUnits?.length ?? 0;
+      if (unitCount > 0) {
+        summaryParts.push(`${unitCount} custom unit${unitCount === 1 ? '' : 's'}`);
+      }
+      const botCount = selectedPreset.bots?.length ?? 0;
+      if (botCount > 0) {
+        summaryParts.push(`${botCount} bot${botCount === 1 ? '' : 's'}`);
+      }
+      if (selectedPreset.tierStart?.tier) {
+        summaryParts.push(`Tier Start: ${selectedPreset.tierStart.tier.toUpperCase()}`);
+      }
+      if (summaryParts.length > 0) {
+        wrap.append(
+          el('p', {
+            className: 'preset-contents-summary',
+            text: summaryParts.join(' · '),
+          }),
+        );
+      }
+    }
 
     if (selectedPreset?.description) {
       wrap.append(
@@ -306,11 +404,18 @@ export class PresetsToolbar {
 
     if (canEdit && this.saveDrawerOpen) {
       const saveForm = el('form', { className: 'preset-save-form' });
+      const nameLabel = el('label', {
+        className: 'visually-hidden',
+        text: 'Preset name',
+        attrs: { for: 'preset-save-name' },
+      });
       const nameInput = el('input', {
         className: 'input input-sm',
         attrs: {
+          id: 'preset-save-name',
           type: 'text',
           placeholder: 'Preset name (e.g. T2 Eco Chaos)',
+          'aria-label': 'Preset name',
           maxlength: '48',
           required: '',
         },
@@ -320,11 +425,18 @@ export class PresetsToolbar {
         this.saveName = nameInput.value;
       });
 
+      const descLabel = el('label', {
+        className: 'visually-hidden',
+        text: 'Preset description (optional)',
+        attrs: { for: 'preset-save-desc' },
+      });
       const descInput = el('input', {
         className: 'input input-sm',
         attrs: {
+          id: 'preset-save-desc',
           type: 'text',
           placeholder: 'Description (optional)',
+          'aria-label': 'Preset description (optional)',
           maxlength: '120',
         },
       });
@@ -342,7 +454,15 @@ export class PresetsToolbar {
         },
       });
 
-      saveForm.append(nameInput, descInput, confirmSaveBtn);
+      saveForm.append(nameLabel, nameInput, descLabel, descInput, confirmSaveBtn);
+      if (this.pendingFocusSaveName) {
+        this.pendingFocusSaveName = false;
+        if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => nameInput.focus?.());
+        } else {
+          nameInput.focus?.();
+        }
+      }
       saveForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         const name = nameInput.value.trim();
@@ -398,7 +518,11 @@ export class PresetsToolbar {
 
     if (this.presetStatus) {
       wrap.append(
-        el('p', { className: 'field-hint preset-status-ok', text: this.presetStatus }),
+        el('p', {
+          className: 'field-hint preset-status-ok',
+          text: this.presetStatus,
+          attrs: { role: 'status' },
+        }),
       );
     }
     if (this.presetError) {

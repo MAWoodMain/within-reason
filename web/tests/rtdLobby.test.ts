@@ -90,6 +90,7 @@ describe('Reverse Tower Defense', () => {
     panel.render(state, false, false);
     expect(radios(root).filter(n => n.checked).map(n => n.value)).toEqual(['versus', 'hard', 'endless']);
     expect(radios(root).every(n => 'disabled' in n.attrs)).toBe(true);
+    expect(collectAllText(root)).toContain('Read only');
     expect(collectAllText(root)).not.toMatch(/Tier Start|Custom Units|TweakDefs/);
     panel.render(state, true, false);
     for (const value of ['coop', 'easy', '10']) {

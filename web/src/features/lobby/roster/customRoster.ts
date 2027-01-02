@@ -49,7 +49,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
 
     if (currentMemberId !== null && !isCombatant) {
       const joinFfaBtn = el('button', {
-        className: 'btn btn-primary btn-xs',
+        className: 'btn btn-secondary btn-xs',
         text: cannotJoin ? 'Full' : 'Join FFA',
         attrs: {
           type: 'button',
@@ -235,7 +235,7 @@ export function renderCustomLobby(view: CustomRosterView): HTMLElement {
 
       if (currentMemberId !== null && !isMyTeam) {
         const joinTeamBtn = el('button', {
-          className: 'btn btn-primary btn-xs',
+          className: 'btn btn-secondary btn-xs',
           text: lock ? 'Mission locked' : isSideFull || cannotJoin ? 'Full' : isLastToll ? 'Join the Order' : isRtd ? 'Join Assault' : isTdVersus ? 'Join a Lane' : singleRoster ? 'Join Defenders' : 'Join Team',
           attrs: {
             type: 'button',

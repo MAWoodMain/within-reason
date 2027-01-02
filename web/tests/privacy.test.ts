@@ -71,6 +71,10 @@ it('connects both public policy pages even before a privacy notice is published'
     current: null, upcoming: null, required: false,
   }))));
   await publicPrivacy(root);
+  const main = findNodes(root, n => n.tagName === 'MAIN')[0];
+  expect(main?.attrs.id).toBe('main-content');
+  expect(main?.attrs.tabindex).toBe('-1');
+  expect(document.title).toBe('Privacy & Data Policy · Within Reason');
   const links = findNodes(root, n => n.tagName === 'A');
   expect(links.map(link => link.attrs.href)).toEqual(['/', '/privacy', '/code-signing.html']);
   expect(links.find(link => link.attrs['aria-current'] === 'page')?.attrs.href).toBe('/privacy');

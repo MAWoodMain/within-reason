@@ -2,6 +2,7 @@ import type { RoomState } from '@within-reason/shared';
 
 import { replaceRoomReplay } from '../api.js';
 import { clearChildren, el } from '../dom.js';
+import { wireTablistKeyboard } from '../features/lobby/tablist.js';
 import {
   formatFramesAsTime,
   isMatchStatusActive,
@@ -95,6 +96,7 @@ export class TimelinePicker {
 
     if (this.sliderEl) {
       this.sliderEl.disabled = locked;
+      this.sliderEl.setAttribute('aria-valuetext', formatted);
       if (
         document.activeElement !== this.sliderEl ||
         targetFrame !== this.lastTargetFrame
@@ -177,6 +179,7 @@ export class TimelinePicker {
     }
     if (this.sliderEl) {
       this.sliderEl.value = String(clamped);
+      this.sliderEl.setAttribute('aria-valuetext', formatted);
     }
     if (this.timeInputEl && document.activeElement !== this.timeInputEl) {
       this.timeInputEl.value = formatted;
@@ -292,6 +295,7 @@ export class TimelinePicker {
         max: String(maxFrame),
         step: '30',
         value: String(targetFrame),
+        'aria-valuetext': formatFramesAsTime(targetFrame),
       },
     });
     slider.value = String(targetFrame);
@@ -309,7 +313,7 @@ export class TimelinePicker {
         id: 'timeline-mmss-input',
         type: 'text',
         value: formatFramesAsTime(targetFrame),
-        inputmode: 'numeric',
+        inputmode: 'text',
         placeholder: '05:00',
         'aria-describedby': 'timeline-input-error',
       },
@@ -333,6 +337,7 @@ export class TimelinePicker {
     slider.addEventListener('input', () => {
       const f = Number(slider.value);
       const formatted = formatFramesAsTime(f);
+      slider.setAttribute('aria-valuetext', formatted);
       if (this.readoutEl) {
         this.readoutEl.textContent = formatted;
       }
@@ -437,6 +442,7 @@ export class TimelinePicker {
           type: 'button',
           role: 'tab',
           'aria-selected': String(this.changeReplayTab === def.id),
+          'data-replay-tab': def.id,
           ...(this.changeReplayBusy ? { disabled: '' } : {}),
         },
       });
@@ -445,35 +451,59 @@ export class TimelinePicker {
         this.changeReplayTab = def.id;
         this.changeReplayError = '';
         this.renderChangeReplayDrawer();
+        drawer.querySelector<HTMLButtonElement>(`[data-replay-tab="${def.id}"]`)?.focus?.();
       });
       tabs.append(btn);
     }
+    wireTablistKeyboard(tabs, {
+      onActivate: (tab) => {
+        if (this.changeReplayBusy) return;
+        const id = tab.getAttribute?.('data-replay-tab') as ReplaySourceTab | null;
+        if (!id) return;
+        this.changeReplayTab = id;
+        this.changeReplayError = '';
+        this.renderChangeReplayDrawer();
+        drawer.querySelector<HTMLButtonElement>(`[data-replay-tab="${id}"]`)?.focus?.();
+      },
+    });
 
     const form = el('form', { className: 'change-replay-form' });
     let urlInput: HTMLInputElement | null = null;
     let fileInput: HTMLInputElement | null = null;
 
     if (this.changeReplayTab === 'url') {
+      const urlLabel = el('label', {
+        className: 'field-label',
+        text: 'Replay URL',
+        attrs: { for: 'change-replay-url-input' },
+      });
       urlInput = el('input', {
         className: 'input',
         attrs: {
+          id: 'change-replay-url-input',
           type: 'url',
           placeholder: 'https://bar-rts.com/replays/... or direct .sdfz URL',
           autocomplete: 'off',
           ...(this.changeReplayBusy ? { disabled: '' } : {}),
         },
       });
-      form.append(urlInput);
+      form.append(urlLabel, urlInput);
     } else {
+      const fileLabel = el('label', {
+        className: 'field-label',
+        text: 'Replay file (.sdfz)',
+        attrs: { for: 'change-replay-file-input' },
+      });
       fileInput = el('input', {
         className: 'input',
         attrs: {
+          id: 'change-replay-file-input',
           type: 'file',
           accept: '.sdfz',
           ...(this.changeReplayBusy ? { disabled: '' } : {}),
         },
       });
-      form.append(fileInput);
+      form.append(fileLabel, fileInput);
     }
 
     const submitBtn = el('button', {
@@ -525,6 +555,7 @@ export class TimelinePicker {
         if (!val) {
           this.changeReplayError = 'Paste a bar-rts.com replay link or .sdfz URL.';
           this.renderChangeReplayDrawer();
+          document.getElementById('change-replay-url-input')?.focus?.();
           return;
         }
         req.replayUrl = val;
@@ -533,6 +564,7 @@ export class TimelinePicker {
         if (!f) {
           this.changeReplayError = 'Choose a .sdfz replay file to upload.';
           this.renderChangeReplayDrawer();
+          document.getElementById('change-replay-file-input')?.focus?.();
           return;
         }
         req.file = f;
@@ -560,6 +592,7 @@ export class TimelinePicker {
             this.changeReplayBtnEl.disabled = this.locked;
           }
           this.renderChangeReplayDrawer();
+          drawer.querySelector<HTMLElement>('.change-replay-error')?.focus?.();
         });
     });
 
@@ -569,7 +602,7 @@ export class TimelinePicker {
         el('p', {
           className: 'change-replay-error',
           text: this.changeReplayError,
-          attrs: { role: 'alert' },
+          attrs: { role: 'alert', tabindex: '-1' },
         }),
       );
     }

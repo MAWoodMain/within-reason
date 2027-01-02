@@ -20,6 +20,10 @@
   cursor: pointer;
 }
 
+.launcher-download-summary::-webkit-details-marker {
+  display: none;
+}
+
 .launcher-download-summary::before {
   content: '▸';
   display: inline-block;
@@ -28,7 +32,11 @@
   transition: transform 0.15s ease;
 }
 
-.launcher-download-box[open] > .launcher-download-summary::before {
+.launcher-download-box[open] > .launcher-download-summary::-webkit-details-marker {
+  display: none;
+}
+
+.launcher-download-summary::before {
   transform: rotate(90deg);
 }
 
@@ -194,11 +202,18 @@
 }
 
 .launcher-help-modal-close {
-  min-inline-size: 30px;
-  min-block-size: 30px;
+  min-inline-size: 36px;
+  min-block-size: 36px;
   padding: 0.1rem 0.45rem;
-  font-size: 1.15rem;
+  font-size: 1.2rem;
   line-height: 1;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .launcher-help-modal-close {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .launcher-help-modal-body {

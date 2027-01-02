@@ -29,7 +29,7 @@ export class ScavHost {
     };
   }
 
-  append(form: HTMLFormElement, { submit, isBusy, dropHostAuth }: HostContext): void {
+  append(form: HTMLElement, { submit, isBusy, dropHostAuth }: HostContext): void {
     const banner = lobbyCover({
       art: 'scavenger-siege',
       kicker: 'Survival  /  Solo or co-op',

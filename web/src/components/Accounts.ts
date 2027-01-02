@@ -5,21 +5,43 @@ import { desktopDownloadPanel } from '../desktop.js';
 import type { BarProfile, PlayerAccount, PrivacyStatus } from '@within-reason/shared';
 import { accountRequest, ApiError } from '../api.js';
 import { el } from '../dom.js';
+import { openModal } from '../modal.js';
+
+const RESEND_COOLDOWN_MS = 60_000;
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+}
+
+function isInsideNode(container: Node, target: EventTarget | null): boolean {
+  let node = target as Node | null;
+  while (node) {
+    if (node === container) return true;
+    node = node.parentNode;
+  }
+  return false;
 }
 
 export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: PrivacyStatus) {
   let email = '';
   let challenge = '';
   let registration = '';
+  let resendCooldownUntil = 0;
+  let resendTimer: number | null = null;
   const panel = el('section', { className: 'panel account-panel' });
   const desktop = desktopDownloadPanel('welcome');
   const wrapper = el('div', { className: 'account-page' }, panel);
   root.replaceChildren(wrapper);
 
-  function render(savedName = '') {
+  function clearResendTimer() {
+    if (resendTimer !== null) {
+      window.clearInterval(resendTimer);
+      resendTimer = null;
+    }
+  }
+
+  function render(savedName = '', statusMessage = '') {
+    clearResendTimer();
     const enteringName = !!registration;
     const enteringCode = !!challenge && !registration;
     const offer = desktop && !challenge;
@@ -44,22 +66,58 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
     });
     if (!challenge) input.value = email;
     if (enteringName) input.value = savedName;
+    const idleSubmitLabel = enteringName ? 'Create account' : enteringCode ? 'Verify code' : 'Send code';
     const submit = el('button', {
       className: offer ? 'btn btn-secondary' : 'btn btn-primary',
-      text: enteringName ? 'Create account' : enteringCode ? 'Verify code' : 'Send code',
+      text: idleSubmitLabel,
       attrs: { type: 'submit' },
     });
-    const error = el('div', { className: 'account-error', attrs: { role: 'alert' } });
+    const error = el('div', {
+      className: 'account-error',
+      attrs: { id: 'account-error', role: 'alert' },
+    });
+    const statusEl = el('p', {
+      className: 'field-hint account-status',
+      text: statusMessage,
+      attrs: { role: 'status' },
+    });
+    const setFieldError = (msg: string) => {
+      error.textContent = msg;
+      if (msg) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', 'account-help account-error');
+      } else {
+        input.removeAttribute('aria-invalid');
+        input.setAttribute('aria-describedby', 'account-help');
+      }
+    };
+    input.addEventListener('input', () => {
+      if (error.textContent || input.getAttribute('aria-invalid') === 'true') {
+        setFieldError('');
+      }
+    });
+
     const form = el('form', { className: 'stack-form' },
       el('span', { className: 'account-eyebrow', text: invited ? 'Lobby invitation' : offer ? 'Continue in browser' : 'Player account' }),
       el('h1', { text: title }),
+      !offer && !challenge && el('p', {
+        className: 'account-intro',
+        text: 'Within Reason hosts custom Beyond All Reason lobbies, Co-op and Versus Tower Defense, 5v5 MOBA, and replay resume matches. Sign in with your email to join or host games.',
+      }),
       el('p', { className: 'field-hint', text: hint, attrs: { id: 'account-help' } }),
       el('div', { className: 'field' }, el('label', { className: 'field-label', text: label, attrs: { for: input.id } }), input),
-      error, submit,
+      statusEl,
+      error,
+      submit,
     );
     const current = privacy?.current;
     const adult = el('input', { attrs: { type: 'checkbox', required: '' } });
     const acknowledge = el('input', { attrs: { type: 'checkbox', required: '' } });
+    const syncSubmitDisabled = () => {
+      if (enteringName && current) {
+        submit.disabled = !acknowledge.checked || (!!current.adultsOnly && !adult.checked);
+      }
+    };
     if (current) {
       form.insertBefore(el('div', { className: 'account-policy' },
         current.adultsOnly && el('strong', { text: 'This service is for players aged 18 and over.' }),
@@ -71,36 +129,62 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
         if (current.adultsOnly) {
           form.insertBefore(el('label', {}, adult, ' I confirm I am 18 or older'), error);
         }
-        acknowledge.onchange = adult.onchange = () => {
-          submit.disabled = !acknowledge.checked || (!!current.adultsOnly && !adult.checked);
-        };
+        acknowledge.onchange = adult.onchange = syncSubmitDisabled;
       }
     }
     if (privacy?.upcoming) {
       form.insertBefore(privacyLink(privacy.upcoming, 'Upcoming policy · ' + new Date(privacy.upcoming.effectiveAt).toLocaleDateString()), error);
     }
+    let resendBtn: HTMLButtonElement | null = null;
+    const syncResendCooldown = () => {
+      if (!resendBtn) return;
+      if (resendBtn.isConnected === false) {
+        clearResendTimer();
+        return;
+      }
+      const remainingSec = Math.ceil((resendCooldownUntil - Date.now()) / 1000);
+      if (remainingSec > 0) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = `Send another code (${remainingSec}s)`;
+      } else {
+        clearResendTimer();
+        resendBtn.disabled = false;
+        resendBtn.textContent = 'Send another code';
+      }
+    };
     if (challenge) {
       const back = el('button', { className: 'btn btn-ghost btn-sm', text: 'Start over', attrs: { type: 'button' } });
-      back.onclick = () => { challenge = registration = ''; render(); };
+      back.onclick = () => { challenge = registration = ''; resendCooldownUntil = 0; render(); };
       if (enteringCode) {
-        const resend = el('button', { className: 'btn btn-secondary btn-sm', text: 'Send another code', attrs: { type: 'button' } });
-        resend.onclick = () => void run(true);
-        form.append(el('p', { className: 'field-hint', text: 'Check spam or request another code after one minute.' }), resend);
+        resendBtn = el('button', { className: 'btn btn-secondary btn-sm', text: 'Send another code', attrs: { type: 'button' } });
+        resendBtn.onclick = () => void run(true);
+        form.append(el('p', { className: 'field-hint', text: 'Check spam or request another code after one minute.' }), resendBtn);
+        if (resendCooldownUntil > Date.now()) {
+          syncResendCooldown();
+          resendTimer = window.setInterval(syncResendCooldown, 1000);
+        }
       }
       form.append(back);
     }
     async function run(resend: boolean) {
-      if (submit.disabled) return;
+      if (!resend && submit.disabled) return;
+      if (resend && resendBtn?.disabled) return;
       const value = input.value.trim();
       if (!challenge) email = value;
       const controls = form.querySelectorAll('button, input');
       controls.forEach(c => c.setAttribute('disabled', ''));
-      error.textContent = '';
+      setFieldError('');
+      statusEl.textContent = '';
+      const activeBtn = resend && resendBtn ? resendBtn : submit;
+      const loadingLabel = !challenge || resend ? 'Sending code…' : enteringCode ? 'Verifying…' : 'Creating account…';
+      activeBtn.textContent = loadingLabel;
+      activeBtn.setAttribute('aria-busy', 'true');
       try {
         if (!challenge || resend) {
           const result = await accountRequest<{ challenge: string }>('account/code', { email });
           challenge = result.challenge;
-          render();
+          resendCooldownUntil = Date.now() + RESEND_COOLDOWN_MS;
+          render('', resend ? `A new verification code was sent to ${email}.` : '');
           return;
         }
         if (enteringCode) {
@@ -130,8 +214,16 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
             return;
           }
         }
-        error.textContent = message(err);
         controls.forEach(c => c.removeAttribute('disabled'));
+        submit.textContent = idleSubmitLabel;
+        submit.removeAttribute('aria-busy');
+        if (resendBtn) {
+          resendBtn.removeAttribute('aria-busy');
+          resendBtn.textContent = 'Send another code';
+          syncResendCooldown();
+        }
+        syncSubmitDisabled();
+        setFieldError(message(err));
         input.focus();
       }
     }
@@ -142,18 +234,49 @@ export function renderSignIn(root: HTMLElement, invited: boolean, privacy?: Priv
   render();
 }
 
-function confirmDeletion(user: PlayerAccount) {
+function confirmDeletion(user: PlayerAccount, trigger?: HTMLElement | null) {
   const dialog = el('dialog', { className: 'account-delete panel', attrs: { 'aria-labelledby': 'delete-title' } });
-  const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
+  const error = el('span', { className: 'account-error', attrs: { id: 'account-delete-error', role: 'alert' } });
   const status = el('p', { className: 'field-hint', attrs: { role: 'status' } });
   const send = el('button', { className: 'btn btn-secondary', text: 'Send deletion code', attrs: { type: 'button' } });
   const cancel = el('button', { className: 'btn btn-secondary', text: 'Cancel', attrs: { type: 'button' } });
-  const confirm = el('button', { className: 'btn btn-danger', text: 'Permanently delete account' });
+  const confirm = el('button', { className: 'btn btn-danger', text: 'Permanently delete account', attrs: { type: 'submit' } });
   const input = el('input', { className: 'input account-code', attrs: {
-    inputmode: 'numeric', pattern: '[0-9]{6}', maxlength: '6', required: '', autocomplete: 'off',
-    'aria-label': 'Six-digit deletion code',
+    id: 'account-delete-code',
+    type: 'text',
+    inputmode: 'numeric',
+    pattern: '[0-9]{6}',
+    maxlength: '6',
+    placeholder: '000000',
+    required: '',
+    autocomplete: 'one-time-code',
   } });
-  const form = el('form', {}, input, confirm);
+  const setDeleteError = (msg: string) => {
+    error.textContent = msg;
+    if (msg) {
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', 'account-delete-error');
+    } else {
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+    }
+  };
+  input.addEventListener('input', () => {
+    if (error.textContent || input.getAttribute('aria-invalid') === 'true') {
+      setDeleteError('');
+    }
+  });
+  const codeField = el(
+    'div',
+    { className: 'field' },
+    el('label', {
+      className: 'field-label',
+      text: 'Six-digit deletion code',
+      attrs: { for: 'account-delete-code' },
+    }),
+    input,
+  );
+  const form = el('form', { className: 'stack-form' }, codeField, confirm);
   form.hidden = true;
   dialog.append(
     el('h2', { text: 'Delete account?', attrs: { id: 'delete-title' } }),
@@ -163,12 +286,19 @@ function confirmDeletion(user: PlayerAccount) {
     status, form, error, el('div', { className: 'delete-actions' }, cancel, send),
   );
   let challenge = '';
-  cancel.onclick = () => dialog.close();
-  dialog.onclose = () => dialog.remove();
-  dialog.oncancel = event => { if (cancel.disabled) event.preventDefault(); };
+  const dispose = openModal(dialog, {
+    panelOnly: true,
+    trigger,
+    blocking: () => cancel.disabled,
+    onCancel: () => dispose(),
+  });
+  cancel.onclick = () => dispose();
   send.onclick = async () => {
-    error.textContent = '';
+    setDeleteError('');
     send.disabled = confirm.disabled = true;
+    const prevLabel = send.textContent ?? 'Send deletion code';
+    send.textContent = 'Sending code…';
+    send.setAttribute('aria-busy', 'true');
     try {
       const result = await accountRequest<{ challenge: string }>('account/delete/code', { accountId: user.id });
       challenge = result.challenge;
@@ -178,14 +308,20 @@ function confirmDeletion(user: PlayerAccount) {
       input.value = '';
       input.focus();
     } catch (err) {
-      error.textContent = message(err);
-    } finally { send.disabled = confirm.disabled = false; }
+      send.textContent = prevLabel;
+      setDeleteError(message(err));
+    } finally {
+      send.removeAttribute('aria-busy');
+      send.disabled = confirm.disabled = false;
+    }
   };
   form.onsubmit = async event => {
     event.preventDefault();
     if (!challenge || confirm.disabled) return;
     send.disabled = confirm.disabled = cancel.disabled = true;
-    error.textContent = '';
+    confirm.textContent = 'Deleting account…';
+    confirm.setAttribute('aria-busy', 'true');
+    setDeleteError('');
     try {
       await accountRequest('account', { challenge, code: input.value }, 'DELETE');
       try {
@@ -193,15 +329,16 @@ function confirmDeletion(user: PlayerAccount) {
         window.localStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
         window.sessionStorage.removeItem('within-reason:room-tokens');
       } catch { /* Storage disabled */ }
+      dispose(false);
       window.location.replace('/');
     } catch (err) {
-      error.textContent = message(err);
+      setDeleteError(message(err));
+      confirm.textContent = 'Permanently delete account';
+      confirm.removeAttribute('aria-busy');
       send.disabled = confirm.disabled = cancel.disabled = false;
       input.select();
     }
   };
-  document.body.append(dialog);
-  dialog.showModal();
 }
 
 function barUsernameForm(user: PlayerAccount, discoverOnLoad: boolean) {
@@ -211,6 +348,7 @@ function barUsernameForm(user: PlayerAccount, discoverOnLoad: boolean) {
   input.value = user.barUsername ?? '';
   const save = el('button', { className: 'btn btn-secondary btn-sm', text: 'Save', attrs: { type: 'submit' } });
   const status = el('span', { className: 'field-hint', attrs: { role: 'status' } });
+  const errorEl = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const info = el('span', { className: 'field-hint' });
   async function discover() {
     const name = user.barUsername;
@@ -230,13 +368,15 @@ function barUsernameForm(user: PlayerAccount, discoverOnLoad: boolean) {
   const form = el('form', { className: 'bar-username' },
     el('label', { text: 'BAR username (optional)' }, input), save,
     el('span', { className: 'field-hint', text: 'Unverified. Syncs public matches and skill for balancing. Clear and save to remove.' }),
-    status, info,
+    status, errorEl, info,
   );
-  input.oninput = () => { status.textContent = ''; };
+  input.oninput = () => { status.textContent = ''; errorEl.textContent = ''; };
   form.onsubmit = async event => {
     event.preventDefault();
     if (save.disabled) return;
     save.disabled = input.disabled = true;
+    save.setAttribute('aria-busy', 'true');
+    errorEl.textContent = '';
     status.textContent = 'Saving…';
     try {
       const { barUsername } = await accountRequest<{ barUsername: string }>('account/bar-username', {
@@ -248,8 +388,10 @@ function barUsernameForm(user: PlayerAccount, discoverOnLoad: boolean) {
       status.textContent = barUsername ? 'BAR username saved.' : 'BAR username removed.';
       void discover();
     } catch (err) {
-      status.textContent = message(err);
+      status.textContent = '';
+      errorEl.textContent = message(err);
     } finally {
+      save.removeAttribute('aria-busy');
       save.disabled = input.disabled = false;
     }
   };
@@ -260,7 +402,10 @@ export function accountControls(user: PlayerAccount, manage = false) {
   const panel = el('details', { className: 'account-details' });
   const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
   const body = el('div', { className: 'account-options' },
-    el('strong', { text: user.email }),
+    el('div', { className: 'account-menu-header' },
+      el('strong', { text: user.name }),
+      el('span', { className: 'field-hint', text: user.email }),
+    ),
     barUsernameForm(user, !manage),
     el('a', { text: 'Manage CLI access', attrs: { href: '/cli' } }),
     el('span', { className: 'field-hint', text: 'Player ID ' + user.id }),
@@ -268,9 +413,14 @@ export function accountControls(user: PlayerAccount, manage = false) {
     el('span', { text: user.can_host ? 'Hosting enabled' : 'Ask an admin for hosting access.' }),
   );
   for (const everywhere of [false, true]) {
-    const button = el('button', { className: 'btn btn-secondary btn-sm', text: everywhere ? 'Sign out everywhere' : 'Sign out' });
+    const button = el('button', {
+      className: 'btn btn-secondary btn-sm',
+      text: everywhere ? 'Sign out everywhere' : 'Sign out',
+      attrs: { type: 'button' },
+    });
     button.onclick = async () => {
       button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
       try {
         await accountRequest('account/logout', { everywhere });
         try { window.sessionStorage.removeItem('within-reason:room-tokens'); } catch { /* Storage disabled */ }
@@ -278,17 +428,60 @@ export function accountControls(user: PlayerAccount, manage = false) {
       } catch (err) {
         error.textContent = message(err);
         button.disabled = false;
+        button.removeAttribute('aria-busy');
       }
     };
     body.append(button);
   }
-  panel.append(el('summary', { className: 'btn btn-secondary btn-xs', text: manage ? 'Manage account or sign out' : 'Account' }), body);
-  const remove = el('button', { className: 'btn btn-danger btn-sm', text: 'Delete account…' });
+  const summary = el('summary', {
+    className: 'btn btn-secondary btn-xs',
+    text: manage ? 'Manage account or sign out' : (user.name || 'Account'),
+    attrs: manage ? undefined : { title: `Account (${user.email})`, 'aria-label': `Account menu for ${user.name || user.email}` },
+  });
+  panel.append(summary, body);
+  const remove = el('button', {
+    className: 'btn btn-danger btn-sm',
+    text: 'Delete account…',
+    attrs: { type: 'button' },
+  });
   remove.onclick = () => {
     panel.open = false;
-    confirmDeletion(user);
+    confirmDeletion(user, summary);
   };
   body.append(remove, error);
+
+  const onDocKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && panel.open) {
+      event.preventDefault();
+      panel.open = false;
+      summary.focus({ preventScroll: true });
+    }
+  };
+  const onDocPointerDown = (event: Event) => {
+    if (!panel.open) return;
+    if (panel.isConnected === false) {
+      cleanupDismiss();
+      return;
+    }
+    if (!isInsideNode(panel, event.target)) {
+      panel.open = false;
+    }
+  };
+  const cleanupDismiss = () => {
+    document.removeEventListener('keydown', onDocKeyDown);
+    document.removeEventListener('pointerdown', onDocPointerDown);
+    document.removeEventListener('click', onDocPointerDown);
+  };
+  panel.addEventListener('toggle', () => {
+    if (panel.open) {
+      document.addEventListener('keydown', onDocKeyDown);
+      document.addEventListener('pointerdown', onDocPointerDown);
+      document.addEventListener('click', onDocPointerDown);
+    } else {
+      cleanupDismiss();
+    }
+  });
+
   return panel;
 }
 
@@ -303,7 +496,7 @@ export class AccountAdmin {
       type: 'search', placeholder: 'Find by name, email or player ID', 'aria-label': 'Find accounts',
     } });
     const list = el('div', { className: 'account-list', text: 'Loading accounts…' });
-    const refresh = el('button', { className: 'btn btn-secondary btn-sm', text: 'Refresh' });
+    const refresh = el('button', { className: 'btn btn-secondary btn-sm', text: 'Refresh', attrs: { type: 'button' } });
     refresh.onclick = () => void this.load();
     this.root.replaceChildren(
       el('h3', { className: 'panel-title', text: 'Account permissions' }),
@@ -330,7 +523,7 @@ export class AccountAdmin {
       if (!reviews.length) return;
       container.append(el('h4', { text: 'Deleted accounts · review linked replays, reports and analysis copies' }));
       for (const review of reviews) {
-        const done = el('button', { className: 'btn btn-secondary btn-sm', text: 'Mark reviewed' });
+        const done = el('button', { className: 'btn btn-secondary btn-sm', text: 'Mark reviewed', attrs: { type: 'button' } });
         const row = el('div', { className: 'account-row' },
           el('span', { text: new Date(review.deletedAt).toLocaleString() }),
           el('code', { text: review.matches.join(', ') }), done);
@@ -360,7 +553,7 @@ export class AccountAdmin {
         el('strong', { text: user.name }), el('span', { text: user.email }),
         el('code', { className: 'field-hint', text: user.id })));
     const status = el('span', { attrs: { role: 'status' } });
-    const save = el('button', { className: 'btn btn-primary btn-sm', text: 'Save' });
+    const save = el('button', { className: 'btn btn-primary btn-sm', text: 'Save', attrs: { type: 'button' } });
     save.disabled = true;
     function permission(key: 'can_host' | 'admin', label: string) {
       const field = el('input', { attrs: { type: 'checkbox', 'aria-label': label + ' for ' + user.email } });

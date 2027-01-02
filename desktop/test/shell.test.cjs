@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const vm = require('node:vm');
 const fs = require('node:fs');
-const { originOf, isTrustedPage, joinUri, localArgs } = require('../lib/policy.cjs');
+const { originOf, isTrustedPage, joinUri, joinTargetHost, joinMismatchMessage, localArgs } = require('../lib/policy.cjs');
 const { desktopEntry } = require('../lib/protocol.cjs');
 const { binaryPath, run } = require('../lib/launcher.cjs');
 
@@ -45,6 +45,12 @@ test('a server selection is a canonical HTTPS origin or local development server
 test('deep links require the selected origin and exact room and token fields', () => {
   assert.equal(joinUri(uri, server), uri);
   assert.equal(joinUri(uri, 'https://elsewhere.example'), null);
+  assert.equal(joinTargetHost(uri), 'example.org');
+  const mismatch = joinMismatchMessage(uri, 'https://elsewhere.example');
+  assert.match(mismatch, /example\.org/);
+  assert.match(mismatch, /elsewhere\.example/);
+  const noServer = joinMismatchMessage(uri, '');
+  assert.match(noServer, /example\.org/);
   for (const invalid of [undefined, 'join', uri + '#x', uri + '&token=x', uri + '&engine-bin=x',
     uri.replace('join?', 'other?'), uri.replace('1234', '../'), uri.slice(0, -1)]) {
     assert.equal(joinUri(invalid, server), null);
@@ -52,36 +58,71 @@ test('deep links require the selected origin and exact room and token fields', (
 });
 
 function onlinePreload() {
-  const listeners = {};
+  const captureListeners = [];
+  const bubbleListeners = [];
   const sent = [];
+  const exposed = {};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../lib/online.cjs'), 'utf8'), {
-    require: () => ({ ipcRenderer: { send: (...args) => sent.push(args) } }),
+    require: () => ({
+      ipcRenderer: { send: (...args) => sent.push(args) },
+      contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api; } },
+    }),
     location: { origin: server },
+    URL,
     window: { addEventListener: (type, fn, capture) => {
-      if (type === 'click') listeners[capture ? 'capture' : 'bubble'] = fn;
+      if (type === 'click') (capture ? captureListeners : bubbleListeners).push(fn);
     } },
   });
-  return { ...listeners, sent };
+  return {
+    capture: event => captureListeners.forEach(fn => fn(event)),
+    bubble: event => bubbleListeners.forEach(fn => fn(event)),
+    sent,
+    exposed,
+  };
 }
 
-test('the guide intercepts only trusted local links before the panel opens', () => {
+test('the guide intercepts trusted local and deep guide links before the panel opens', () => {
   const { capture, sent } = onlinePreload();
-  const event = {
-    target: { closest: () => ({ href: server + '/#guide' }) },
+  const makeEvent = href => ({
+    target: { closest: sel => sel === 'a[href]' ? { href } : null },
     isTrusted: true,
     preventDefault() { this.defaultPrevented = true; },
     stopImmediatePropagation() { this.stopped = true; },
-  };
-  capture({ ...event, defaultPrevented: true });
-  capture({ ...event, isTrusted: false });
-  for (const href of [uri, server + '/#history', server + '.example/#guide', server + '/room/abc#guide']) {
-    capture({ ...event, target: { closest: () => ({ href }) } });
+  });
+  capture({ ...makeEvent(server + '/#guide'), defaultPrevented: true });
+  capture({ ...makeEvent(server + '/#guide'), isTrusted: false });
+  for (const href of [uri, server + '/#history', server + '.example/#guide', server + '/room/abc#guide', server + '/#guide/../secret']) {
+    capture(makeEvent(href));
   }
   assert.deepEqual(sent, []);
-  capture(event);
-  assert.equal(event.defaultPrevented, true);
-  assert.equal(event.stopped, true);
-  assert.deepEqual(sent, [['desktop:guide']]);
+  const rootEvent = makeEvent(server + '/#guide');
+  capture(rootEvent);
+  assert.equal(rootEvent.defaultPrevented, true);
+  assert.equal(rootEvent.stopped, true);
+  const deepEvent = makeEvent(server + '/#guide/armadvsol');
+  capture(deepEvent);
+  assert.equal(deepEvent.defaultPrevented, true);
+  assert.equal(deepEvent.stopped, true);
+  assert.deepEqual(sent, [['desktop:guide', '#guide'], ['desktop:guide', '#guide/armadvsol']]);
+});
+
+test('isolated online preload exposes narrow open-updates action and click hook', () => {
+  const { capture, sent, exposed } = onlinePreload();
+  const makeTriggerEvent = (trusted = true) => ({
+    target: { closest: sel => sel.includes('data-desktop-action') ? {} : null },
+    isTrusted: trusted,
+    preventDefault() { this.defaultPrevented = true; },
+    stopImmediatePropagation() { this.stopped = true; },
+  });
+  capture(makeTriggerEvent(false));
+  assert.deepEqual(sent, []);
+  const ok = makeTriggerEvent(true);
+  capture(ok);
+  assert.equal(ok.defaultPrevented, true);
+  assert.equal(ok.stopped, true);
+  assert.equal(typeof exposed.withinReasonDesktop?.openUpdates, 'function');
+  exposed.withinReasonDesktop.openUpdates();
+  assert.deepEqual(sent, [['desktop:open-updates'], ['desktop:open-updates']]);
 });
 
 test('isolated online preload forwards only trusted, uncancelled lobby launch clicks', () => {

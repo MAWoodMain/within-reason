@@ -85,7 +85,43 @@ export class MapPicker {
     searchInput.value = this.search;
 
     const gridContainer = el('div', { className: 'map-picker-grid' });
-    const countLabel = el('span', { className: 'field-hint' });
+    const countLabel = el('span', {
+      className: 'field-hint',
+      attrs: { role: 'status' },
+    });
+
+    // Custom / arbitrary map name entry (collapsible, auto-opened when 0 search matches)
+    const customDetails = el('details', { className: 'map-picker-custom-details' });
+    customDetails.append(
+      el('summary', {
+        className: 'map-picker-custom-summary',
+        text: 'Use an exact Spring map name',
+      }),
+    );
+    const customForm = el('form', { className: 'map-picker-custom-form' });
+    const customInput = el('input', {
+      className: 'input input-sm',
+      attrs: {
+        type: 'text',
+        placeholder: 'Or type exact Spring map name…',
+        'aria-label': 'Custom map name',
+      },
+    });
+    customInput.value = options.currentMap;
+    const customApplyBtn = el('button', {
+      className: 'btn btn-secondary btn-sm',
+      text: 'Use Map Name',
+      attrs: { type: 'submit' },
+    });
+    customForm.append(customInput, customApplyBtn);
+    customForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = customInput.value.trim();
+      if (!val) return;
+      this.close();
+      options.onChoose(this.findCatalogEntry(val) ?? val);
+    });
+    customDetails.append(customForm);
 
     const renderGrid = () => {
       clearChildren(gridContainer);
@@ -122,6 +158,9 @@ export class MapPicker {
       countLabel.textContent = `${filtered.length} map${filtered.length === 1 ? '' : 's'}`;
 
       if (filtered.length === 0) {
+        if (this.search.trim().length > 0) {
+          customDetails.open = true;
+        }
         gridContainer.append(
           el('p', {
             className: 'empty-note',
@@ -174,7 +213,7 @@ export class MapPicker {
           'button',
           {
             className: `map-card ${isCurrent ? 'is-selected' : ''}`,
-            attrs: { type: 'button' },
+            attrs: { type: 'button', 'aria-pressed': String(isCurrent) },
           },
           el('div', { className: 'map-card-thumb-wrap' },
             img,
@@ -226,7 +265,10 @@ export class MapPicker {
       renderGrid();
     });
 
-    const filterRow = el('div', { className: 'map-picker-filters' });
+    const filterRow = el('div', {
+      className: 'map-picker-filters',
+      attrs: { role: 'group', 'aria-label': 'Filter maps by category' },
+    });
     const categories: Array<{ id: MapFilterCategory; label: string }> = [
       { id: 'all', label: 'All' },
       { id: 'certified', label: 'Certified' },
@@ -235,18 +277,21 @@ export class MapPicker {
       { id: 'ffa', label: 'FFA' },
     ];
     for (const cat of categories) {
+      const isSelected = this.category === cat.id;
       const pill = el('button', {
-        className: `preview-filter-chip ${this.category === cat.id ? 'is-active' : ''}`,
+        className: `preview-filter-chip ${isSelected ? 'is-active' : ''}`,
         text: cat.label,
-        attrs: { type: 'button' },
+        attrs: { type: 'button', 'aria-pressed': String(isSelected) },
       });
       pill.addEventListener('click', () => {
         this.category = cat.id;
         visibleLimit = 48;
         for (const child of filterRow.querySelectorAll('button')) {
           child.classList.remove('is-active');
+          child.setAttribute('aria-pressed', 'false');
         }
         pill.classList.add('is-active');
+        pill.setAttribute('aria-pressed', 'true');
         renderGrid();
       });
       filterRow.append(pill);
@@ -278,31 +323,6 @@ export class MapPicker {
       renderGrid();
     });
 
-    // Custom / arbitrary map name entry
-    const customForm = el('form', { className: 'map-picker-custom-form' });
-    const customInput = el('input', {
-      className: 'input input-sm',
-      attrs: {
-        type: 'text',
-        placeholder: 'Or type exact Spring map name…',
-        'aria-label': 'Custom map name',
-      },
-    });
-    customInput.value = options.currentMap;
-    const customApplyBtn = el('button', {
-      className: 'btn btn-secondary btn-sm',
-      text: 'Use Map Name',
-      attrs: { type: 'submit' },
-    });
-    customForm.append(customInput, customApplyBtn);
-    customForm.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = customInput.value.trim();
-      if (!val) return;
-      this.close();
-      options.onChoose(this.findCatalogEntry(val) ?? val);
-    });
-
     const modal = el('div', { className: 'panel map-picker-modal' },
       el('div', { className: 'map-picker-header' },
         el('h2', {
@@ -318,7 +338,7 @@ export class MapPicker {
         filterRow,
         sortSelect,
       ),
-      customForm,
+      customDetails,
       gridContainer,
     );
 

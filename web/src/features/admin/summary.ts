@@ -1,7 +1,7 @@
 import { type AdminAnalyticsSummary, type MatchArchiveStorageStats } from '@within-reason/shared';
 import { fetchAdminVersion } from '../../api.js';
 import { el } from '../../dom.js';
-import { formatBytes } from './format.js';
+import { formatBytes, formatTimestamp } from './format.js';
 
 export function deploymentPanel(): HTMLElement {
   const status = el('strong', { attrs: { role: 'status' } });
@@ -28,7 +28,7 @@ export function deploymentPanel(): HTMLElement {
       details.textContent = [
         'Deployed ' + (deployed?.slice(0, 10) ?? 'unknown'),
         'master ' + (master?.slice(0, 10) ?? 'unavailable'),
-        'Checked ' + new Date(checkedAt).toLocaleString(),
+        'Checked ' + formatTimestamp(checkedAt),
       ].join(' · ');
     } catch {
       status.textContent = 'Version check unavailable';
@@ -65,9 +65,11 @@ export function buildStorageBar(stats: MatchArchiveStorageStats): HTMLElement {
         className: 'admin-storage-track',
         attrs: {
           role: 'progressbar',
+          'aria-label': 'Archive storage budget',
           'aria-valuenow': String(Math.round(pct)),
           'aria-valuemin': '0',
           'aria-valuemax': '100',
+          'aria-valuetext': summaryText,
         },
       },
       fill,

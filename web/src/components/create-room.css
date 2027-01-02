@@ -73,9 +73,51 @@
   color: var(--text-muted);
 }
 
+/* Step headings and tabpanel grouping in Create Lobby */
+.host-step-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.host-step-heading {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.host-mode-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.host-step-details {
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.file-drop {
+  position: relative;
+}
+
+.file-drop-clear-btn {
+  position: absolute;
+  inset-block-start: 0.45rem;
+  inset-inline-end: 0.45rem;
+  z-index: 2;
+}
+
+.file-drop-clear-btn[hidden] {
+  display: none;
+}
+
 /* Host modes, with a non-color underline on aria-selected. */
 .host-mode-tabs {
-  margin-block-start: -0.2rem;
+  margin-block-start: 0;
   display: grid;
   gap: 0.6rem;
   container-type: inline-size;

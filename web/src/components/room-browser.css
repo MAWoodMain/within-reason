@@ -127,6 +127,7 @@
 }
 
 .changelog-subtitle {
+  margin: 0 0 0.25rem;
   font-family: var(--font-display);
   font-size: 0.74rem;
   font-weight: 700;
@@ -223,7 +224,7 @@
 }
 
 .changelog-list summary:hover,
-.changelog-list summary:hover h3 {
+.changelog-list summary:hover .changelog-entry-title {
   color: var(--accent-hover);
 }
 
@@ -316,6 +317,79 @@
   gap: 0.5rem;
 }
 
+.room-browser-updated {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.room-browser-updated:empty {
+  display: none;
+}
+
+.room-browser-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem 0.75rem;
+  padding: 0.55rem 0.7rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.room-browser-filters[hidden] {
+  display: none;
+}
+
+.room-browser-search {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.room-browser-mode-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.filter-chip {
+  background: var(--bg-card);
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.filter-chip:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.filter-chip.is-active,
+.filter-chip[aria-pressed='true'] {
+  background: rgba(242, 169, 0, 0.14);
+  border-color: var(--accent);
+  color: var(--accent-hover);
+}
+
+.room-browser-open-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.room-browser-open-only input {
+  inline-size: 1rem;
+  block-size: 1rem;
+  accent-color: var(--accent);
+}
+
 .room-browser-state {
   padding: 2rem 1.25rem;
   text-align: center;
@@ -381,9 +455,26 @@
   background: rgba(56, 189, 248, 0.05);
 }
 
+.room-cell-lobby {
+  min-inline-size: 11rem;
+  width: 32%;
+}
+
+.room-cell-map {
+  min-inline-size: 8rem;
+}
+
+.room-cell-mode,
+.room-cell-players,
+.room-cell-status,
+.room-cell-action {
+  width: 1%;
+  white-space: nowrap;
+}
+
 .room-title-wrap {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.4rem;
   min-width: 0;
 }
@@ -396,7 +487,9 @@
 .room-title-text {
   font-weight: 600;
   color: var(--text);
-  word-break: break-word;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .room-cell-players {
@@ -407,6 +500,19 @@
 .room-cell-action {
   white-space: nowrap;
   text-align: right;
+}
+
+.room-action-unavailable {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.55rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--disabled-border);
+  background: var(--disabled-bg);
+  color: var(--disabled-text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .room-mode-badge {
@@ -513,11 +619,18 @@
 }
 
 .modal-close-btn {
-  min-inline-size: 30px;
-  min-block-size: 30px;
+  min-inline-size: 36px;
+  min-block-size: 36px;
   padding: 0.1rem 0.45rem;
-  font-size: 1.15rem;
+  font-size: 1.2rem;
   line-height: 1;
+}
+
+@media (pointer: coarse), (max-width: 720px) {
+  .modal-close-btn {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
 }
 
 .modal-actions {
@@ -531,6 +644,11 @@
 @media (max-width: 980px) {
   .room-browser-main-grid {
     grid-template-columns: 1fr;
+  }
+
+  .changelog-list {
+    max-block-size: none;
+    overflow-y: visible;
   }
 }
 
@@ -596,38 +714,6 @@
     border-bottom: 0;
     padding-top: 0.55rem;
   }
-}
-
-.guide-link {
-  display: flex;
-  gap: .75rem;
-  align-items: center;
-  padding: .55rem 1rem;
-  background: linear-gradient(110deg, #3b2c16, #211d18);
-  text-decoration: none;
-  color: var(--accent-hover);
-  border: 1px solid #87652a;
-  border-radius: var(--radius);
-}
-.guide-link:hover,
-.guide-link:focus-visible {
-  background: #433115;
-  border-color: var(--accent);
-}
-.guide-link strong {
-  text-transform: uppercase;
-  letter-spacing: .06em;
-  font: 700 1.05rem var(--font-display);
-}
-.guide-link span {
-  font-size: .8rem;
-  color: #f3debb;
-}
-.guide-link::after {
-  content: '→';
-}
-@media (max-width: 700px) {
-  .guide-link { width: 100%; justify-content: space-between; flex-wrap: wrap; }
 }
 
 @media (prefers-contrast: more) {

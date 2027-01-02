@@ -230,18 +230,15 @@ describe('LauncherDownloadBox state persistence & contextual notice', () => {
     expect(onLaunchClicked).toHaveBeenCalledTimes(2);
     expect(prevented).toBe(false);
 
-    // Disabled (IDLE) launch link does NOT call onLaunchClicked and prevents default
+    // Disabled (IDLE) launch CTA is a disabled button and does NOT call onLaunchClicked
     panel.render({ ...baseState, matchStatus: 'IDLE' }, 'm1', 'tok-1', true);
-    const disabledLink = findNodes(root, (n) =>
+    const disabledBtn = findNodes(root, (n) =>
       n.className.includes('launch-cta'),
     )[0];
-    disabledLink.dispatch('click', {
-      preventDefault: () => {
-        prevented = true;
-      },
-    });
+    expect(disabledBtn.tagName).toBe('BUTTON');
+    expect('disabled' in disabledBtn.attrs).toBe(true);
+    disabledBtn.click();
     expect(onLaunchClicked).toHaveBeenCalledTimes(2);
-    expect(prevented).toBe(true);
   });
 });
 
@@ -558,8 +555,10 @@ describe('Match capacity, closure and active launches', () => {
     yesBtn.click();
     expect(onCloseLobby).toHaveBeenCalledTimes(1);
 
-    // While IDLE, Close lobby invokes onCloseLobby immediately without confirmation box
-    panel.render(makeRoleTestState({ matchStatus: 'IDLE' }), 'm-host', 'tok-host', true);
+    // While IDLE with only the host in the room, Close lobby invokes onCloseLobby immediately without confirmation box
+    const soloIdleState = makeRoleTestState({ matchStatus: 'IDLE' });
+    soloIdleState.members = soloIdleState.members.filter((m) => m.memberId === 'm-host');
+    panel.render(soloIdleState, 'm-host', 'tok-host', true);
     findNodes(root, (n) => n.className.includes('launch-close-lobby-btn'))[0].click();
     expect(onCloseLobby).toHaveBeenCalledTimes(2);
     expect(

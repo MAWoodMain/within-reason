@@ -125,8 +125,8 @@ describe('Scavenger Siege lobby', () => {
     const panel = new ModOptionsPanel(root, { onSetModOptions });
     panel.render(makeScavState(), true, false);
     const summary = () => collectAllText(root.querySelector('.scav-summary'));
-    expect(summary()).toContain('Grace period 3:00');
-    expect(summary()).toContain('Boss ETA ~58:00');
+    expect(summary()).toContain('Grace period 3 min');
+    expect(summary()).toContain('Boss ETA ~58 min');
     expect(root.querySelector('.tier-start-bar')).toBeTruthy();
     expect(root.querySelector('.modoptions-tabs')?.getAttribute('aria-label')).toBe('Siege settings');
     expect(root.querySelector('.presets-toolbar-wrap')).toBeNull();
@@ -153,6 +153,7 @@ describe('Scavenger Siege lobby', () => {
     difficulty.value = 'veryhard';
     difficulty.dispatch('change');
     const air = control('siege_wave_air');
+    expect(air.attrs['aria-label']).toBeUndefined();
     expect(air.checked).toBe(false);
     air.checked = true;
     air.dispatch('change');

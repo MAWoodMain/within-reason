@@ -33,7 +33,8 @@ it('shows a dismissible feature notice and checks again when the lobby reconnect
     const banner = dom.rootNode.querySelector('.client-compatibility')!;
     expect(banner.hidden).toBe(false);
     expect(collectAllText(banner)).toContain('Missing mission maps.');
-    expect(collectAllText(banner)).toContain('Settings → Desktop → Updates');
+    expect(collectAllText(banner)).toContain('Settings → Updates & Desktop');
+    expect(collectAllText(banner)).toContain('Ctrl+,');
     expect(collectAllText(banner)).toContain('If no update is available yet');
     banner.querySelector('.btn')!.click();
     expect(banner.hidden).toBe(true);
@@ -48,7 +49,7 @@ it('shows a dismissible feature notice and checks again when the lobby reconnect
     handshake(true);
     const warning = dom.rootNode.querySelector('.launch-version-error')!;
     expect(collectAllText(warning)).toContain('Muster Yard 1.0 could not launch');
-    expect(collectAllText(warning)).toContain('Settings → Desktop → Updates');
+    expect(collectAllText(warning)).toContain('Settings → Updates & Desktop');
     expect(dom.localStorage.getItem(ACTIVE_LAUNCH_STORAGE_KEY)).toBeNull();
     handshake(false);
     expect(dom.rootNode.querySelector('.launch-version-error')).toBeNull();
@@ -125,4 +126,18 @@ it('warns returning browser players before launching and clears the warning on a
     compatibility.updateBrowser(version, false);
     expect(compatibility.element.hidden).toBe(true);
   }
+});
+
+it('renders an Open Desktop updates button when the Desktop settings bridge is available', () => {
+  createFakeDom();
+  vi.stubGlobal('navigator', { userAgent: 'WithinReasonDesktop/1' });
+  const openSettings = vi.fn();
+  (globalThis.window as unknown as { withinReasonDesktopOpenSettings?: (section?: string) => void })
+    .withinReasonDesktopOpenSettings = openSettings;
+  const compatibility = new ClientCompatibility();
+  compatibility.update(['Missing feature.']);
+  const openBtn = compatibility.element.querySelector('.btn-primary') as HTMLButtonElement | null;
+  expect(openBtn?.textContent).toBe('Open Desktop updates');
+  openBtn?.click();
+  expect(openSettings).toHaveBeenCalledWith('updates');
 });

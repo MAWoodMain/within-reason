@@ -208,7 +208,9 @@ export function rosterHeader(view: CustomRosterView): HTMLElement {
       text: isLastToll ? 'Campaign roster' : isRtd ? 'Assault roster' : isSiege ? 'Defender roster' : isGlasswake ? 'Glasswake' : isScav
         ? 'Siege roster'
         : isTd
-          ? 'Defenders (Co-op • Shared Metal)'
+          ? isTdVersus
+            ? 'Versus Defenders'
+            : 'Defenders (Co-op • Shared Metal)'
           : isMoba
             ? "Summoner's Rift Teams"
             : isFfa

@@ -112,26 +112,51 @@ describe('replay analysis administration', () => {
 });
 
 
-it('links replay analysis to the infrastructure cache with independent actions',async()=>{
-  createFakeDom();
-  const cache={enabled:false,ready:12,total:229,bytes:2048,failed:0,phase:'off',maps:[],freeBytes:3000,diskBytes:2048};
-  const fetch = vi.fn<typeof globalThis.fetch>(async (url,init) => respond(String(url).includes('infrastructure')
-    ? {...cache,enabled:init?.method==='POST'} : {...status,mapCache:cache}));
-  vi.stubGlobal('fetch',fetch);
+it('links replay analysis to the infrastructure cache with independent actions and confirms low free space', async () => {
+  const { body } = createFakeDom();
+  const cache = { enabled: false, ready: 12, total: 229, bytes: 2048, failed: 0, phase: 'off', maps: [], freeBytes: 3000, diskBytes: 2048 };
+  const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) =>
+    respond(
+      String(url).includes('infrastructure')
+        ? { ...cache, enabled: init?.method === 'POST' }
+        : { ...status, mapCache: cache },
+    ),
+  );
+  vi.stubGlobal('fetch', fetch);
   const panel = new ReplayAnalysis(vi.fn());
   const page = new MapCachePanel(vi.fn());
   try {
     await flushMicrotasks();
     expect(collectText(panel.root as unknown as FakeNode)).toContain('12 / 229');
-    expect(button(panel.root,'Preload all maps')).toBeUndefined();
-    expect(button(panel.root,'Manage in Infrastructure').attrs.href).toBe('/admin/infrastructure/map-cache');
-    expect(adminLocation({pathname:adminPath('map-cache'),hash:'',search:''}).tab).toBe('map-cache');
-    button(page.root,'Preload all maps').click();
+    expect(button(panel.root, 'Preload all maps')).toBeUndefined();
+    expect(button(panel.root, 'Manage in Infrastructure').attrs.href).toBe('/admin/infrastructure/map-cache');
+    expect(adminLocation({ pathname: adminPath('map-cache'), hash: '', search: '' }).tab).toBe('map-cache');
+
+    // Low free space (< 26 GiB) opens accessible confirmation modal first
+    button(page.root, 'Preload all maps').click();
     await flushMicrotasks();
-    expect(fetch).toHaveBeenLastCalledWith('/api/admin/infrastructure/map-cache',
-      expect.objectContaining({method:'POST',body:'{"action":"enable"}'}));
-    expect(button(page.root,'Stop preloading')).toBeDefined();
-  } finally { panel.destroy(); page.destroy(); }
+    const dialog = body.querySelector('.admin-confirm-dialog');
+    expect(dialog).not.toBeNull();
+    expect(collectText(dialog!)).toContain('26.0 GiB');
+    // Cancelling prevents POST
+    dialog!.querySelector('.admin-confirm-cancel')!.click();
+    await flushMicrotasks();
+    expect(fetch.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+
+    // Accepting sends POST enable
+    button(page.root, 'Preload all maps').click();
+    await flushMicrotasks();
+    body.querySelector('.admin-confirm-accept')!.click();
+    await flushMicrotasks();
+    expect(fetch).toHaveBeenLastCalledWith(
+      '/api/admin/infrastructure/map-cache',
+      expect.objectContaining({ method: 'POST', body: '{"action":"enable"}' }),
+    );
+    expect(button(page.root, 'Stop preloading')).toBeDefined();
+  } finally {
+    panel.destroy();
+    page.destroy();
+  }
 });
 
 it('keeps database recovery separate from settings snapshots in browser history',()=>{

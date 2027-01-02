@@ -71,3 +71,57 @@ it('opens a separate guide once and focuses it again without navigating the lobb
     vi.unstubAllGlobals();
   }
 });
+
+it('preserves deep-linked #guide/<id> hashes and avoids stripping rich button text', async () => {
+  const popup = { focus: vi.fn(), closed: false, opener: {}, location: { hash: '' } };
+  const open = vi.fn(() => popup);
+  vi.stubGlobal('window', { open });
+  try {
+    const guide = new GuideWindow();
+    const deepEvent = {
+      preventDefault: vi.fn(),
+      currentTarget: { getAttribute: () => '/#guide/armcom' },
+    } as unknown as MouseEvent;
+    guide.open(deepEvent);
+    expect(open).toHaveBeenCalledWith(
+      '/?popout=guide#guide/armcom',
+      '_blank',
+      expect.stringContaining('popup'),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+
+  const { createFakeDom } = await import('./fakeDom.js');
+  createFakeDom();
+  const { button, icon } = await import('../src/atlas/controls.js');
+  const richSpan = document.createElement('span');
+  richSpan.textContent = 'Armada · T1 · unit';
+  const richBtn = button('Commander', () => {}, icon('cube'), richSpan);
+  expect(richBtn.getAttribute('aria-label')).toBeNull();
+  const iconOnlyBtn = button('Reset view', () => {}, icon('reset'));
+  expect(iconOnlyBtn.getAttribute('aria-label')).toBe('Reset view');
+
+  const { comparison } = await import('../src/atlas/compare.js');
+  const { findNodes, collectAllText } = await import('./fakeDom.js');
+  const cmp = comparison(() => {});
+  expect(cmp.dialog.getAttribute('closedby')).toBe('any');
+  (cmp.dialog as unknown as { showModal: () => void; close: () => void }).showModal = () => {
+    cmp.dialog.open = true;
+  };
+  (cmp.dialog as unknown as { close: () => void }).close = () => {
+    cmp.dialog.open = false;
+  };
+  cmp.open(byId.get('armcom')!);
+  const searchInput = findNodes(cmp.dialog, n => n.attrs.type === 'search')[0] as unknown as HTMLInputElement;
+  searchInput.value = 'a';
+  searchInput.oninput!(new Event('input'));
+  const optionBtns = findNodes(cmp.dialog.querySelector('.fg-options'), n => n.tagName === 'BUTTON');
+  expect(optionBtns.length).toBeLessThanOrEqual(24);
+  expect(collectAllText(cmp.dialog)).toContain('narrow your search');
+  const clearAll = findNodes(cmp.dialog, n => n.textContent === 'Clear all')[0] as unknown as HTMLButtonElement;
+  expect(clearAll.hidden).toBe(true);
+  cmp.open(byId.get('corcom')!);
+  expect(clearAll.hidden).toBe(false);
+  expect(findNodes(cmp.dialog, n => n.className === 'fg-compare-head')).toHaveLength(2);
+});

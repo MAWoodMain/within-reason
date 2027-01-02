@@ -1,6 +1,9 @@
 import type { PrivacyDocument, PrivacyStatus, PrivacyVersion } from '@within-reason/shared';
 import { accountRequest } from '../api.js';
 import { el } from '../dom.js';
+import { openModal } from '../modal.js';
+
+let privacyDialogSeq = 0;
 
 const message = (err: unknown) => err instanceof Error ? err.message : 'Please try again.';
 const date = (time: number) => new Date(time).toLocaleString();
@@ -63,23 +66,30 @@ export function privacyLink(policy: PrivacyVersion, label = 'Privacy & Data Poli
   const link = el('a', { text: label, className: 'privacy-link', attrs: { href: '/privacy' } });
   link.onclick = event => {
     event.preventDefault();
+    const titleId = `privacy-dialog-title-${policy.version}-${++privacyDialogSeq}`;
     const body = el('div');
     const close = button('Close');
-    const dialog = el('dialog', { className: 'panel privacy-dialog', attrs: { 'aria-label': label } },
+    const dialog = el('dialog', { className: 'panel privacy-dialog', attrs: { 'aria-labelledby': titleId } },
       el('div', { className: 'policy-toolbar' },
-        el('strong', { text: label }), close), metadata(policy), body);
-    close.onclick = () => dialog.close();
-    dialog.onclose = () => dialog.remove();
-    document.body.append(dialog);
-    dialog.showModal();
+        el('h2', { text: label, attrs: { id: titleId } }), close), metadata(policy), body);
+    const dispose = openModal(dialog, {
+      panelOnly: true,
+      trigger: link,
+      onCancel: () => dispose(),
+    });
+    close.onclick = () => dispose();
     void loadDocument(body, policy);
   };
   return link;
 }
 
 export async function publicPrivacy(root: HTMLElement) {
-  document.title = 'Privacy & Data Policy';
-  const panel = el('main', { className: 'panel policy-page' },
+  const pageTitle = 'Privacy & Data Policy';
+  document.title = `${pageTitle} · Within Reason`;
+  const panel = el('main', {
+    className: 'panel policy-page',
+    attrs: { id: 'main-content', tabindex: '-1' },
+  },
     el('header', { className: 'policy-head' },
       el('a', { className: 'policy-home', attrs: { href: '/' } },
         el('img', { attrs: { src: '/icon-192.png', width: '34', height: '34', alt: '' } }),
@@ -87,7 +97,7 @@ export async function publicPrivacy(root: HTMLElement) {
       el('nav', { attrs: { 'aria-label': 'Policies' } },
         el('a', { text: 'Privacy & data', attrs: { href: '/privacy', 'aria-current': 'page' } }),
         el('a', { text: 'Code signing', attrs: { href: '/code-signing.html' } }))),
-    el('h1', { text: document.title }));
+    el('h1', { text: pageTitle }));
   root.replaceChildren(panel);
   try {
     const status = await accountRequest<PrivacyStatus>('privacy');
@@ -106,9 +116,15 @@ export function watchPrivacy(
   header: HTMLElement,
 ) {
   let dialog: HTMLDialogElement | undefined;
+  let disposeDialog: ((restoreFocus?: boolean) => void) | undefined;
   let shown = 0;
   let stopped = false;
   let busy = false;
+  const closeDialog = () => {
+    disposeDialog?.(false);
+    disposeDialog = undefined;
+    dialog = undefined;
+  };
   const show = (status: PrivacyStatus) => {
     if (stopped) return;
     if (status.accountId !== initial.accountId) {
@@ -124,13 +140,12 @@ export function watchPrivacy(
       header.dataset.version = key;
     }
     if (!policy || !status.required || inGame()) {
-      dialog?.remove();
-      dialog = undefined;
+      closeDialog();
       return;
     }
     if (dialog && shown === policy.version &&
         Boolean(dialog.querySelector('.privacy-age')) === Boolean(policy.adultsOnly && !status.adultConfirmed)) return;
-    dialog?.remove();
+    closeDialog();
     shown = policy.version;
     const accept = button('Acknowledge and continue', true);
     const error = el('span', { className: 'account-error', attrs: { role: 'alert' } });
@@ -146,7 +161,6 @@ export function watchPrivacy(
       el('p', { text: 'By continuing, you acknowledge that this policy has been provided to you.' }),
       needAdult && el('label', { className: 'privacy-age' }, adult, ' I confirm I am 18 or older'),
       error, accept, controls());
-    modal.oncancel = e => e.preventDefault();
     accept.onclick = async () => {
       accept.disabled = true;
       try {
@@ -154,8 +168,7 @@ export function watchPrivacy(
           accountId: status.accountId, version: policy.version, digest: policy.digest,
           ...(needAdult && adult.checked ? { adultConfirmed: true } : {}),
         });
-        modal.remove();
-        if (dialog === modal) dialog = undefined;
+        if (dialog === modal) closeDialog();
       } catch (err) {
         error.textContent = message(err);
         accept.disabled = !!needAdult && !adult.checked;
@@ -163,8 +176,11 @@ export function watchPrivacy(
       }
     };
     dialog = modal;
-    document.body.append(modal);
-    modal.showModal();
+    disposeDialog = openModal(modal, {
+      panelOnly: true,
+      blocking: () => true,
+      onCancel: () => {},
+    });
   };
   const refresh = async () => {
     if (busy || stopped || document.hidden || inGame()) return;
@@ -181,7 +197,7 @@ export function watchPrivacy(
     stopped = true;
     header.replaceChildren();
     delete header.dataset.version;
-    dialog?.remove();
+    closeDialog();
     window.clearInterval(timer);
     window.removeEventListener('focus', refresh);
     document.removeEventListener('visibilitychange', refresh);

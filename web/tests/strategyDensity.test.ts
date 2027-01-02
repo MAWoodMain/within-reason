@@ -35,6 +35,12 @@ it('lazy loads activity once, handles strategy filters and exposes per-minute ga
   expect(collectAllText(panel)).toContain('7 of 10 games');
   const [cell] = findNodes(panel, n => n.attrs.title === '7 / 10 games');
   expect(cell.style).toMatchObject({ gridColumn: '1', gridRow: '32' });
+  expect(cell.style.backgroundColor).not.toContain('--cortex');
+  const overlay = findNodes(panel, n => n.className === 'sd-overlay')[0];
+  expect(overlay.style['--grid-size']).toBe('32');
+  cell.click();
+  expect(collectAllText(panel.querySelector('.sd-inspect'))).toContain('SW (1, 32) · 7 of 10 games');
+  expect(collectAllText(panel.querySelector('.sd-sectors'))).toContain('SW 7');
 });
 
 it('retries failed lookups and retains the heat layer if terrain is unavailable', async () => {

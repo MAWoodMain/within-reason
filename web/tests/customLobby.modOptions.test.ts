@@ -400,11 +400,17 @@ describe('Custom units and mod options', () => {
       enabledCustomUnits: ['test_bot_1', 'test_bldg_1'],
     });
 
-    // Clear All emits empty list
+    // Clear All requires two-step confirmation before emitting empty list
     const clearAllBtn = findNodes(body, (n) =>
       n.className.includes('cu-clear-all-btn'),
     )[0];
     clearAllBtn.click();
+    expect(updates[2]).toBeUndefined();
+    const confirmClearBtn = findNodes(body, (n) =>
+      n.className.includes('cu-clear-all-confirm-btn'),
+    )[0];
+    expect(confirmClearBtn).toBeTruthy();
+    confirmClearBtn.click();
     expect(updates[2]).toEqual({ enabledCustomUnits: [] });
 
     // Non-host sees "View Custom Units" and disabled toggles in modal

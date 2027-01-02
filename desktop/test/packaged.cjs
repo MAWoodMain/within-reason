@@ -64,14 +64,14 @@ async function smoke() {
     page.setDefaultTimeout(10000);
     await page.waitForFunction(() => !document.querySelector('#refresh').disabled &&
       !document.querySelector('#library').textContent.includes('Looking'));
-    assert.equal(await page.isVisible('#origin'), false);
     const defaults = await page.evaluate(() => window.desktop.status().then(
       ({defaultOrigin,official}) => ({configured:!!defaultOrigin,official})));
+    assert.equal(await page.isVisible('#origin'), !defaults.configured);
     assert.equal(await page.isVisible('#selectedServer'), defaults.configured);
     if (defaults.configured) {
       assert.equal(await page.innerText('#selectedServer'), defaults.official ? 'Use official server' : 'Use default server');
+      await page.click('#advancedServer summary');
     }
-    await page.click('#advancedServer summary');
     await page.fill('#origin', 'http://bad.example');
     await page.click('#connect');
     await page.waitForSelector('#notice:not([hidden])');
@@ -119,10 +119,10 @@ async function smoke() {
     assert.equal(await nativeGuide.evaluate(win => win.isVisible()), true);
     assert.equal(guide.url(), origin + '/?popout=guide#guide/armadvsol');
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
-    const closed = guide.waitForEvent('close', {timeout:8000});
+    // Switching to Desktop Home keeps the Field guide open.
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
-    await closed;
     await page.waitForFunction(value => document.querySelector('#serverHost').textContent === value, new URL(origin).host);
+    assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
     assert.equal(await page.innerText('#selectedServer'), 'Connect to selected server');
     assert.equal(await page.isVisible('#origin'), false);
     assert.equal(await page.isVisible('#restoreServer'), false);

@@ -88,6 +88,7 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
       expect(collectAllText(dialog)).toContain('5:00');
       dialog.querySelector('.btn-primary')!.click();
       expect(sent).toEqual([{ type: 'lobby_activity' }, { type: 'lobby_activity' }]);
+      expect(dialog.querySelector('.btn-primary')?.textContent).toBe('Keeping lobby open…');
       expect(dom.body.querySelector('.afk-warning')).toBe(dialog);
       warning(null);
       expect(dom.body.querySelector('.afk-warning')).toBeNull();
@@ -527,10 +528,17 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     }
     expect(closeBtn.hidden).toBe(false);
 
-    const guide = dom.rootNode.querySelector('.room-guide-link')!;
+    const guide = findNodes(
+      dom.rootNode.querySelector('.primary-nav'),
+      (n) => n.tagName === 'A' && n.attrs.href === '/#guide',
+    )[0];
+    expect(guide).toBeTruthy();
     expect(guide.hidden).toBe(false);
     expect(guide.getAttribute('href')).toBe('/#guide');
     expect(guide.getAttribute('target')).toBe('_blank');
+
+    // Role badge shows Host after migration
+    expect(dom.rootNode.querySelector('.header-role-badge')?.textContent).toBe('Host');
 
     // Click Leave -> calls POST /api/rooms/room-cookie/leave and returns to /
     const leaveBtn = dom.rootNode.querySelector('.header-leave-btn')!;
@@ -538,7 +546,6 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
     await flushMicrotasks();
 
     await vi.waitFor(() => expect(dom.rootNode.querySelector('.room-browser-main-grid')).not.toBeNull());
-    expect(guide.hidden).toBe(true);
     expect(apiLog).toContain('POST /api/rooms/room-cookie/leave');
     expect(dom.location.pathname).toBe('/');
     app.destroy();
@@ -983,6 +990,74 @@ describe('LobbyApp routing, first-visit deep links, and live authority', () => {
       dom.dispatchWindowEvent('popstate');
       await flushRealTimers();
       expect(authStatusCallsAfterDestroy).toBe(0);
+    } finally {
+      app.destroy();
+    }
+  });
+
+  it('provides persistent global nav, brand link back to /, centralized document.title, focus management, and error panel fallback', async () => {
+    const dom = createFakeDom({ hash: '#history' });
+    let failAuth = false;
+    globalThis.fetch = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === '/api/auth/status') {
+        if (failAuth) throw new Error('offline');
+        return Response.json({
+          accountsEnabled: true,
+          account: { id: 'p1', name: 'Ash', email: 'ash@example.com', can_host: true, admin: true },
+          role: 'host',
+        });
+      }
+      if (url.startsWith('/api/history')) {
+        return Response.json({ total: 0, pageSize: 20, played: 0, wins: 0, losses: 0, seconds: 0, matches: [] });
+      }
+      if (url === '/api/rooms') {
+        return Response.json({
+          capacity: { total: 4, inUse: 0, available: 4, basePort: 8452, maxPort: 8455 },
+          rooms: [],
+          memberships: {},
+        });
+      }
+      return Response.json({});
+    });
+
+    const app = new LobbyApp(dom.root);
+    try {
+      await app.init();
+      await flushMicrotasks();
+
+      const brand = dom.rootNode.querySelector('.brand-block')!;
+      expect(brand.tagName).toBe('A');
+      expect(brand.getAttribute('href')).toBe('/');
+      expect(brand.querySelector('.brand-title')?.tagName).toBe('SPAN');
+      expect(document.title).toBe('Match History · Within Reason');
+
+      const nav = dom.rootNode.querySelector('.primary-nav')!;
+      expect(nav.tagName).toBe('NAV');
+      expect(nav.getAttribute('aria-label')).toBe('Primary');
+      const navLinks = findNodes(nav, (n) => n.tagName === 'A');
+      const historyLink = navLinks.find((l) => l.attrs.href === '/#history')!;
+      const adminLink = navLinks.find((l) => l.attrs.href === '/#admin')!;
+      expect(historyLink.attrs['aria-current']).toBe('page');
+      expect(adminLink.hidden).toBe(false);
+
+      // Clicking brand navigates back to /, updates document.title & aria-current, and focuses #main-content
+      brand.click();
+      await flushMicrotasks();
+      expect(dom.location.pathname).toBe('/');
+      expect(dom.location.hash).toBe('');
+      expect(document.title).toBe('Active Lobbies · Within Reason');
+      const lobbiesLink = navLinks.find((l) => l.attrs.href === '/')!;
+      expect(lobbiesLink.attrs['aria-current']).toBe('page');
+      expect(dom.getActiveElement()).toBe(dom.rootNode.querySelector('#main-content'));
+
+      // Auth check failure renders structured .panel with h1 and role="alert"
+      failAuth = true;
+      brand.click();
+      await flushMicrotasks();
+      const alert = findNodes(dom.rootNode, (n) => n.attrs.role === 'alert')[0];
+      expect(alert).toBeTruthy();
+      expect(findNodes(dom.rootNode, (n) => n.tagName === 'H1')).toHaveLength(1);
     } finally {
       app.destroy();
     }

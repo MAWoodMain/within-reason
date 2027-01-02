@@ -73,7 +73,7 @@
   display: block;
   width: 100%;
   max-height: 18rem;
-  object-fit: contain;
+  object-fit: cover;
 }
 
 .lt-briefing figcaption {
@@ -113,7 +113,7 @@
 .lt-orders small {
   display: block;
   margin-top: 0.75rem;
-  color: #acbacb;
+  color: var(--text-muted);
 }
 
 .lt-progress {

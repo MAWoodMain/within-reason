@@ -64,8 +64,9 @@ async function check() {
     assert.deepEqual(await child.locator('#target option').allTextContents(),
       require('../../launcher/internal/launch/settings-profiles.json').map(profile => profile.label));
     await child.selectOption('#target','td');
-    child.once('dialog', dialog => dialog.accept());
     await child.click('#import');
+    await child.waitForSelector('#confirmDialog[open]');
+    await child.click('#confirmOk');
     await child.waitForFunction(() => document.querySelector('#saved').textContent.includes('Copied'));
     const dir = path.join(root,win ? 'within-reason' : '.within-reason','settings');
     const profileData = JSON.parse(fs.readFileSync(path.join(dir,'td.json')));

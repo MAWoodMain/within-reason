@@ -210,6 +210,12 @@
   flex: 1 1 auto;
 }
 
+.scav-settings-panel .modoptions-tab.is-active {
+  border-color: var(--siege-accent);
+  color: var(--siege-accent);
+  background: var(--siege-tint);
+}
+
 @container (max-width: 35rem) {
   .scav-timeline {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -220,5 +226,20 @@
 @container (max-width: 17rem) {
   .scav-timeline {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .scav-preset[aria-pressed='true'],
+  .scav-settings-panel .modoptions-tab.is-active,
+  .scav-strike:has(:checked) {
+    border: 2px solid Highlight;
+    outline: 1px solid Highlight;
+  }
+
+  .scav-timeline li:has(:checked)::before {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: CanvasText;
   }
 }

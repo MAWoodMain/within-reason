@@ -21,7 +21,9 @@
 }
 
 .scav-briefing-content {
-  background: linear-gradient(95deg, #080b14f7 0%, #090b17ca 40%, transparent 73%);
+  background:
+    linear-gradient(95deg, #080b14fa 0%, #090b17e6 48%, #090b1799 78%, #090b1759 100%),
+    linear-gradient(0deg, #080b14e0 0%, #080b1480 48%, transparent 78%);
   padding: 1.15rem 1.3rem;
 }
 

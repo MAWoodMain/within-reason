@@ -9,7 +9,7 @@ function buildEntry(entry: ChangelogEntry, expanded = false): HTMLElement {
   const summary = el(
     'summary',
     {},
-    el('h3', { className: 'changelog-entry-title', text: entry.title }),
+    el('span', { className: 'changelog-entry-title', text: entry.title }),
     el('time', {
       className: 'changelog-entry-time',
       text: formatChangelogTimestamp(entry.isoTimestamp),
@@ -50,7 +50,7 @@ export function buildChangelogPanel(
   const recent = features.slice(0, 3);
   if (recent.length) {
     list.append(el('div', { className: 'changelog-highlights' },
-      el('div', { className: 'changelog-subtitle', text: 'Latest features' }),
+      el('h3', { className: 'changelog-subtitle', text: 'Latest features' }),
       ...recent.map((entry, index) => buildEntry(entry, index === 0)),
     ));
   }
@@ -66,7 +66,15 @@ export function buildChangelogPanel(
     const group = el('details', { className: 'changelog-group' },
       el('summary', {},
         el('span', { text: label }),
-        el('span', { className: 'changelog-count', text: String(items.length) }),
+        el(
+          'span',
+          { className: 'changelog-count' },
+          String(items.length),
+          el('span', {
+            className: 'visually-hidden',
+            text: items.length === 1 ? ' entry' : ' entries',
+          }),
+        ),
       ),
       ...items.map(entry => buildEntry(entry)),
     );

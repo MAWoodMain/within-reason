@@ -226,7 +226,7 @@
   display: flex;
   align-items: flex-start;
   gap: 0.45rem;
-  padding: 0.38rem 0.5rem;
+  padding: 0.25rem 0.35rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: rgba(19, 25, 36, 0.65);
@@ -235,6 +235,31 @@
   transition:
     background-color 0.1s ease,
     border-color 0.1s ease;
+}
+
+.event-main-btn {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.45rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.13rem 0.15rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event-main-btn:disabled {
+  cursor: default;
+}
+
+.event-main-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .preview-event-row.is-clickable {

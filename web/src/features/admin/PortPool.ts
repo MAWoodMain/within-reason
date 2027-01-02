@@ -6,19 +6,28 @@ const labels: Record<PortCheck, string> = {
   verified: '✓ Verified', local: 'Local bind only', timeout: 'No reply',
   offline: 'Tester unavailable', unavailable: 'Cannot bind', busy: 'Busy',
 };
-const button = (text: string) => el('button', { text, className: 'btn btn-secondary btn-sm', attrs: { type: 'button' } });
+const button = (text: string, tone: 'secondary' | 'danger' = 'secondary') =>
+  el('button', { text, className: `btn btn-${tone} btn-sm`, attrs: { type: 'button' } });
 const input = () => el('input', { className: 'input', attrs: { type: 'number', min: '1', max: '65535', required: '' } });
+
 function createRow(pair?: ForwardedPort) {
   const external = input(), internal = input();
   external.value = String(pair?.publicPort ?? '');
   internal.value = String(pair?.containerPort ?? '');
   const status = el('span', { text: 'Untested', attrs: { role: 'status' } });
-  const test = button('Retest'), remove = button('Remove');
+  const test = button('Retest'), remove = button('Remove', 'danger');
+  const syncAria = () => {
+    const ext = external.value || '?';
+    const int = internal.value || '?';
+    test.setAttribute('aria-label', `Retest port ${ext} to ${int}`);
+    remove.setAttribute('aria-label', `Remove port ${ext} to ${int}`);
+  };
+  syncAria();
   const root = el('div', { className: 'port-pair' },
     el('label', {}, 'Public UDP', external), el('label', {}, 'Container UDP', internal),
     status, el('div', { className: 'ra-actions' }, test, remove));
   const value = () => ({ publicPort: Number(external.value), containerPort: Number(internal.value) });
-  return { root, external, internal, status, test, remove, value, generation: 0, locked: false };
+  return { root, external, internal, status, test, remove, value, syncAria, generation: 0, locked: false };
 }
 type Row = ReturnType<typeof createRow>;
 
@@ -143,6 +152,7 @@ export class PortPool {
     });
     row.test.addEventListener('click', () => this.schedule(row));
     for (const field of [row.external, row.internal]) field.addEventListener('input', () => {
+      row.syncAria();
       this.changed();
       this.schedule(row, 700);
     });

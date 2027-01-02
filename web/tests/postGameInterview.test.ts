@@ -253,10 +253,14 @@ describe('PostGameInterview helpers and component', () => {
     component.render(makeRoomState(summary), 'Alice', 'tok');
     const rootNode = root as unknown as FakeNode;
 
-    // Collapse & Expand
+    // Collapse & Expand (starts collapsed as a compact banner)
     const collapseBtn = rootNode.querySelector('.interview-collapse-btn');
     const bodyEl = rootNode.querySelector('.interview-body');
+    expect(bodyEl?.hidden).toBe(true);
+    expect(collapseBtn?.textContent).toBe('Expand');
+    collapseBtn?.click();
     expect(bodyEl?.hidden).toBe(false);
+    expect(collapseBtn?.textContent).toBe('Collapse');
     collapseBtn?.click();
     expect(bodyEl?.hidden).toBe(true);
     expect(collapseBtn?.textContent).toBe('Expand');

@@ -27,11 +27,16 @@ import {
   getTdEnabledTowerIds,
 } from '../../../customLobbyLogic.js';
 import { clearChildren, el } from '../../../dom.js';
+import { captureFocus, restoreFocus } from '../focusGuard.js';
 import { isMatchStatusActive } from '../../../rosterLogic.js';
 import type { ModOptionsPanelProps, ScheduleOptionUpdate } from './actions.js';
 import type { CustomUnitsPanel } from './CustomUnitsPanel.js';
 
 export class TdSettings {
+  private confirmingReset = false;
+  private resetConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private latestArgs: { state: RoomState; canEdit: boolean; isHost: boolean } | null = null;
+
   constructor(
     private readonly root: HTMLElement,
     private readonly props: ModOptionsPanelProps,
@@ -39,7 +44,22 @@ export class TdSettings {
     private readonly scheduleOptionUpdate: ScheduleOptionUpdate,
   ) {}
 
+  private clearResetConfirm(): void {
+    this.confirmingReset = false;
+    if (this.resetConfirmTimer !== null) {
+      clearTimeout(this.resetConfirmTimer);
+      this.resetConfirmTimer = null;
+    }
+  }
+
+  destroy(): void {
+    this.clearResetConfirm();
+    this.latestArgs = null;
+  }
+
   render(state: RoomState, canEdit: boolean, isHost: boolean): void {
+    const focusSnap = captureFocus(this.root);
+    this.latestArgs = { state, canEdit, isHost };
     const custom = state.customLobby!;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
     const modOptions = custom.modOptions;
@@ -49,6 +69,9 @@ export class TdSettings {
     const allCustomUnits = versus ? [] : this.units.getAllCustomUnits('td');
     const enabledCustomSet = this.units.getEnabledCustomUnitSet(custom);
     const modifiedCount = countModifiedTdOptions(modOptions);
+    if (locked || modifiedCount === 0) {
+      this.clearResetConfirm();
+    }
 
     clearChildren(this.root);
 
@@ -60,7 +83,7 @@ export class TdSettings {
     const headerActions = el('div', { className: 'td-settings-header-actions' });
     if (!locked && SKYFAIR_UNITS.every(id => allCustomUnits.some(unit => unit.id === id))) {
       const play = el('button', {
-        className: 'btn btn-primary btn-xs',
+        className: 'btn btn-secondary btn-xs',
         text: 'Play Skyfair',
         attrs: { type: 'button', title: `${SKYFAIR_TOWERS.length} defenses, twelve floats and Quick 15 on Whaletail Pier` },
       });
@@ -70,32 +93,68 @@ export class TdSettings {
       headerActions.append(play);
     }
     if (!locked && modifiedCount > 0) {
-      const resetBtn = el('button', {
-        className: 'btn btn-ghost btn-xs td-reset-defaults-btn',
-        text: 'Reset Defaults',
-        attrs: { type: 'button' },
-      });
-      resetBtn.addEventListener('click', () => {
-        this.props.onSetModOptions({
-          updates: {
-            td_layout: TD_DEFAULT_MOD_OPTIONS.td_layout,
-            td_wave_preset: TD_DEFAULT_MOD_OPTIONS.td_wave_preset,
-            td_difficulty: TD_DEFAULT_MOD_OPTIONS.td_difficulty,
-            td_start_metal: TD_DEFAULT_MOD_OPTIONS.td_start_metal,
-            td_lives: TD_DEFAULT_MOD_OPTIONS.td_lives,
-            td_prep_seconds: prepDefault,
-            ...(isHost ? {td_director:'off'} : {}),
-            td_prep_mode: TD_DEFAULT_MOD_OPTIONS.td_prep_mode,
-            td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
-            td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
-            td_enabled_towers: TD_DEFAULT_MOD_OPTIONS.td_enabled_towers,
-            td_tower_evolutions: TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions,
-            ...(versus ? TD_VERSUS_LOCKED_OPTIONS : {}),
-            ...(versus && isHost ? { td_sabotage: '0' } : {}),
-          },
+      if (this.confirmingReset) {
+        const confirmResetBtn = el('button', {
+          className: 'btn btn-danger btn-xs td-reset-confirm-btn',
+          text: 'Confirm reset?',
+          attrs: { type: 'button', 'data-focus-key': 'td-reset-confirm' },
         });
-      });
-      headerActions.append(resetBtn);
+        confirmResetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          this.props.onSetModOptions({
+            updates: {
+              td_layout: TD_DEFAULT_MOD_OPTIONS.td_layout,
+              td_wave_preset: TD_DEFAULT_MOD_OPTIONS.td_wave_preset,
+              td_difficulty: TD_DEFAULT_MOD_OPTIONS.td_difficulty,
+              td_start_metal: TD_DEFAULT_MOD_OPTIONS.td_start_metal,
+              td_lives: TD_DEFAULT_MOD_OPTIONS.td_lives,
+              td_prep_seconds: prepDefault,
+              ...(isHost ? { td_director: 'off' } : {}),
+              td_prep_mode: TD_DEFAULT_MOD_OPTIONS.td_prep_mode,
+              td_creep_pack: TD_DEFAULT_MOD_OPTIONS.td_creep_pack,
+              td_domains: TD_DEFAULT_MOD_OPTIONS.td_domains,
+              td_enabled_towers: TD_DEFAULT_MOD_OPTIONS.td_enabled_towers,
+              td_tower_evolutions: TD_DEFAULT_MOD_OPTIONS.td_tower_evolutions,
+              ...(versus ? TD_VERSUS_LOCKED_OPTIONS : {}),
+              ...(versus && isHost ? { td_sabotage: '0' } : {}),
+            },
+          });
+        });
+        const cancelResetBtn = el('button', {
+          className: 'btn btn-ghost btn-xs td-reset-cancel-btn',
+          text: 'Cancel',
+          attrs: { type: 'button', 'data-focus-key': 'td-reset-cancel' },
+        });
+        cancelResetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          if (this.latestArgs) {
+            this.render(this.latestArgs.state, this.latestArgs.canEdit, this.latestArgs.isHost);
+          }
+        });
+        headerActions.append(
+          el('span', { className: 'inline-confirm-group' }, confirmResetBtn, cancelResetBtn),
+        );
+      } else {
+        const resetBtn = el('button', {
+          className: 'btn btn-ghost btn-xs td-reset-defaults-btn',
+          text: 'Reset Defaults',
+          attrs: { type: 'button', 'data-focus-key': 'td-reset-defaults' },
+        });
+        resetBtn.addEventListener('click', () => {
+          this.clearResetConfirm();
+          this.confirmingReset = true;
+          this.resetConfirmTimer = setTimeout(() => {
+            this.clearResetConfirm();
+            if (this.latestArgs) {
+              this.render(this.latestArgs.state, this.latestArgs.canEdit, this.latestArgs.isHost);
+            }
+          }, 10_000);
+          if (this.latestArgs) {
+            this.render(this.latestArgs.state, this.latestArgs.canEdit, this.latestArgs.isHost);
+          }
+        });
+        headerActions.append(resetBtn);
+      }
     }
 
     const header = el(
@@ -113,6 +172,12 @@ export class TdSettings {
           className: `meta-chip modopt-summary-count ${modifiedCount > 0 ? 'chip-preset is-modified' : 'is-subtle'}`,
           text: modifiedCount > 0 ? `${modifiedCount} Modified` : 'Standard Defaults',
         }),
+        !canEdit
+          ? el('span', {
+              className: 'meta-chip view-only-badge',
+              text: 'View only · Host controls rules',
+            })
+          : null,
       ),
       headerActions,
     );
@@ -633,6 +698,7 @@ export class TdSettings {
     }
 
     this.root.append(panel);
+    restoreFocus(this.root, focusSnap);
 
     this.units.renderCustomUnitsModal();
   }

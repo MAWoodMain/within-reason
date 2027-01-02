@@ -36,7 +36,15 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('uses the selected map and strategy, counts distinct games and exposes observed openings', async () => {
   const { root, mock } = await render('#strategies?map=Delta+%26+Pass&strategy=outer');
-  expect(mock).toHaveBeenCalledWith('/api/strategy-library/games?offset=0&limit=8&map=Delta+%26+Pass&strategy=outer');
+  expect(mock).toHaveBeenCalledWith(
+    '/api/strategy-library/games?offset=0&limit=8&map=Delta+%26+Pass&strategy=outer',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
+  expect(root.querySelector('.sl-results')?.getAttribute('aria-live')).toBeNull();
+  expect(findNodes(root, n => n.attrs.role === 'status')[0].textContent).toContain('Showing 1 of 1 game');
+  const summaryNode = findNodes(root, n => n.tagName === 'SUMMARY' && n.parentNode?.className === 'sl-game')[0];
+  expect(collectAllText(summaryNode)).toContain('Armada win');
+  expect(collectAllText(summaryNode)).toContain('Outer <raid>');
   const mapPage = await render('#strategies?map=Delta+%26+Pass');
   const bars = findNodes(mapPage.root, n => n.className === 'sl-bar');
   expect(collectAllText(bars[0])).toContain('Other 3 / 4');
@@ -112,13 +120,28 @@ it('loads battlefield only on opening, then reuses it across layer changes, navi
   expect(findNodes(root, n => n.tagName === 'RECT')).toHaveLength(0);
   findNodes(root, n => n.attrs.title === 'Jump to factory')[0].click();
   expect(slider.value).toBe('59');
+  expect(findNodes(root, n => n.tagName === 'OUTPUT')).toHaveLength(0);
+  expect(root.querySelector('.bf-readout')?.textContent).toBe('0:59 / 3:00');
+  expect(root.querySelector('.bf-layers')?.getAttribute('role')).toBe('group');
+  expect(root.querySelector('.bf-layers')?.getAttribute('aria-label')).toBe('Battlefield layers');
+  expect(collectAllText(root.querySelector('.bf-key'))).toContain('Factory');
+  expect(collectAllText(root.querySelector('.bf-key'))).toContain('Combat');
+  findNodes(root, n => n.textContent === '+5s')[0].click();
+  expect(slider.value).toBe('64');
+  findNodes(root, n => n.textContent === '-5s')[0].click();
+  expect(slider.value).toBe('59');
+  expect(collectAllText(root.querySelector('.bf-sectors'))).toContain('Sectors at 0:59');
   const cancel = vi.fn();
   Object.assign(window, { setInterval: () => 7, clearInterval: cancel });
-  findNodes(root, n => n.textContent === 'Play 10×')[0].click();
+  const playBtn = findNodes(root, n => n.textContent === 'Play 10×')[0];
+  expect(playBtn.attrs['aria-pressed']).toBe('false');
+  playBtn.click();
+  expect(playBtn.attrs['aria-pressed']).toBe('true');
   const calls = mock.mock.calls.length;
   details.open = false;
   details.dispatch('toggle');
   expect(cancel).toHaveBeenCalledWith(7);
+  expect(playBtn.attrs['aria-pressed']).toBe('false');
   details.open = true;
   details.dispatch('toggle');
   expect(mock.mock.calls.length).toBe(calls);

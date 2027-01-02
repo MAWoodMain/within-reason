@@ -70,7 +70,7 @@ export class TdHost {
     };
   }
 
-  append(form: HTMLFormElement, context: HostContext): void {
+  append(form: HTMLElement, context: HostContext): void {
     const { versus, skyfair, layoutId } = this.selection();
     const modeName = versus ? 'Versus' : 'Co-op';
     const variantGroup = el('div', {
@@ -206,11 +206,16 @@ export class TdHost {
       button.addEventListener('click', () => {
         this.tdSkyfair = skyfair;
         this.tdWavePreset = skyfair ? 'quick_15' : 'standard_30';
-        this.tdDifficulty = 'normal';
         context.refresh('.td-pack-choice.is-active');
       });
       packs.append(button);
     }
+    const packFieldset = el(
+      'fieldset',
+      { className: 'fieldset td-fieldset' },
+      el('legend', { className: 'field-label', text: 'TD Pack' }),
+      packs,
+    );
     form.append(variantGroup, heroCard);
     if (versus) {
       const sabotage = el('input', { attrs: { type: 'checkbox', name: 'tdSabotage' } });
@@ -221,7 +226,7 @@ export class TdHost {
         el('p', { className: 'field-hint', text: 'Spend tower metal during prep to send extra creeps to another lane.' }),
       ));
     } else {
-      form.append(packs);
+      form.append(packFieldset);
     }
     if (!versus) form.append(waveFieldset);
     const evolutions = el('input', { attrs: { type: 'checkbox', name: 'tdTowerEvolutions' } });

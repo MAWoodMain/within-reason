@@ -34,16 +34,48 @@ export function icon(key: keyof typeof icons | (typeof factions)[number]) {
   svg.append(path);
   return svg;
 }
+function hasVisibleText(node: Node): boolean {
+  const elem = node as Element & { children?: ArrayLike<Node>; tagName?: string };
+  if (elem.tagName?.toLowerCase() === 'svg') return false;
+  if (elem.getAttribute?.('aria-hidden') === 'true') return false;
+  if (node.nodeType === 3 || elem.tagName === '#TEXT') return Boolean(node.textContent?.trim());
+  if (node.textContent?.trim()) return true;
+  const kids = elem.childNodes?.length ? elem.childNodes : elem.children;
+  if (!kids) return false;
+  for (let i = 0; i < kids.length; i++) {
+    if (hasVisibleText(kids[i])) return true;
+  }
+  return false;
+}
+
 export function button(label: string, action: () => void, ...children: Node[]) {
-  const btn = el(
-    'button',
-    { attrs: { type: 'button', 'aria-label': label, title: label } },
-    ...children,
-  );
-  if (!children.length) btn.textContent = label;
+  const btn = el('button', { attrs: { type: 'button' } }, ...children);
+  if (!children.length) {
+    btn.textContent = label;
+  } else if (!children.some(hasVisibleText)) {
+    btn.setAttribute('aria-label', label);
+    btn.title = label;
+  }
   btn.onclick = action;
   return btn;
 }
+
+export function enableLightDismiss(dialog: HTMLDialogElement) {
+  dialog.setAttribute('closedby', 'any');
+  if (typeof HTMLDialogElement === 'undefined' || !('closedBy' in HTMLDialogElement.prototype)) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const rect = dialog.getBoundingClientRect();
+      const inside =
+        rect.top <= event.clientY &&
+        event.clientY <= rect.top + rect.height &&
+        rect.left <= event.clientX &&
+        event.clientX <= rect.left + rect.width;
+      if (!inside) dialog.close();
+    });
+  }
+}
+
 export const box = (className: string, ...children: (Node | string | false | undefined)[]) =>
   el('div', { className }, ...children);
 export const tag = (text: string) => el('span', { className: 'fg-tag', text });

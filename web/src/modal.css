@@ -1,4 +1,17 @@
 /* Full-viewport dialog shells. The child panel supplies sizing and scrolling. */
+body:has(dialog:modal) {
+  overflow: hidden;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 dialog.modal-shell {
   position: fixed;
   inset: 0;
@@ -13,6 +26,7 @@ dialog.modal-shell {
   background: transparent;
   align-items: center;
   justify-content: center;
+  overscroll-behavior: contain;
 }
 
 dialog.modal-shell[open] {
@@ -22,4 +36,6 @@ dialog.modal-shell[open] {
 dialog.modal-shell::backdrop {
   background: rgba(5, 8, 13, 0.82);
   backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }

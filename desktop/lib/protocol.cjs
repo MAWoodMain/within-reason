@@ -69,4 +69,14 @@ async function enableBrowserLinks(app, cleanup, manual = false) {
   fs.writeFileSync(marker, executable);
 }
 
-module.exports = { desktopEntry, registered, enableBrowserLinks };
+function protocolStatus(app) {
+  const marker = path.join(app.getPath('userData'), 'browser-links-v1');
+  return {
+    packaged: Boolean(app.isPackaged),
+    registered: registered(app),
+    migrated: Boolean(app.isPackaged && fs.existsSync(marker)),
+    platform: process.platform,
+  };
+}
+
+module.exports = { desktopEntry, registered, enableBrowserLinks, protocolStatus };

@@ -12,7 +12,7 @@
 
 .arms-race-briefing p {
   margin: 0.55rem 0 0;
-  color: #c6d4e4;
+  color: var(--text-muted);
   font-size: 0.9rem;
   line-height: 1.5;
 }

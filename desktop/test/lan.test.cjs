@@ -1,11 +1,32 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {invite, parseInvite} = require('../lib/lan.cjs');
+const {addresses, invite, parseInvite} = require('../lib/lan.cjs');
 const {localArgs,replayArgs} = require('../lib/policy.cjs');
 const catalog = {maps:['Map'],engine:'2026',game:'Game'};
 const opts = {address:'192.168.1.12', map:'Map', side:'Cortex'};
 
-test('LAN codes select private addresses and require matching installed content', () => {
+test('LAN addresses return interface names with deduplicated private IPv4s', () => {
+  const found = addresses({
+    lo: [{ address: '127.0.0.1', internal: true }],
+    'Wi-Fi': [
+      { address: '192.168.1.42', internal: false },
+      { address: '8.8.8.8', internal: false },
+      { address: 'fe80::1', internal: false },
+    ],
+    eth0: [
+      { address: '192.168.1.42', internal: false },
+      { address: '10.0.0.5', internal: false },
+    ],
+  });
+  assert.deepEqual(found, [
+    { interfaceName: 'Wi-Fi', address: '192.168.1.42' },
+    { interfaceName: 'eth0', address: '10.0.0.5' },
+  ]);
+  const code = invite({ ...opts, address: '192.168.1.42' }, catalog, found);
+  assert.equal(parseInvite(code, catalog).address, '192.168.1.42');
+});
+
+test('LAN codes select private addresses and report exact content mismatch reasons', () => {
   const create = () => invite(opts,catalog,[opts.address]);
   const code = create();
   assert.notEqual(code,create());
@@ -14,9 +35,13 @@ test('LAN codes select private addresses and require matching installed content'
     assert.throws(()=>invite({...opts,address},catalog,[address]));
   }
   assert.throws(()=>parseInvite('WR1-abc',catalog));
-  for (const mismatch of [{maps:[]},{engine:'old'},{game:'Other'}]) {
-    assert.throws(()=>parseInvite(code,{...catalog,...mismatch}));
-  }
+  assert.throws(() => parseInvite(code, { ...catalog, maps: [] }), /missing map "Map"/);
+  assert.throws(() => parseInvite(code, { ...catalog, engine: 'old' }), /engine mismatch.*2026.*old/);
+  assert.throws(() => parseInvite(code, { ...catalog, game: 'Other' }), /game version mismatch.*Game.*Other/);
+  assert.throws(
+    () => parseInvite(code, { maps: [], engine: 'old', game: 'Other' }),
+    err => err.message.includes('engine mismatch') && err.message.includes('game version mismatch') && err.message.includes('missing map'),
+  );
 });
 
 test('replay and skirmish options never accept filesystem paths or extra flags', () => {

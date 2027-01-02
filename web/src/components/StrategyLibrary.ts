@@ -17,8 +17,8 @@ function link(text: string, filters: Filters, className = '') {
   return el('a', { className, text, attrs: { href: route(filters) } });
 }
 
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch('/api/strategy-library/' + path);
+async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch('/api/strategy-library/' + path, signal ? { signal } : undefined);
   if (!response.ok) throw new Error('Library unavailable');
   return response.json();
 }
@@ -31,10 +31,25 @@ const clock = (value: number | null) => value == null ? '—' :
   Math.floor(value / 60) + ':' + String(Math.floor(value % 60)).padStart(2, '0');
 
 function seat(player: StrategySeat) {
-  const rating = player.rating == null ? 'Unrated' : 'OpenSkill ' + player.rating.toFixed(1);
+  const ratingMeta = player.rating == null
+    ? el('small', { text: 'Unrated' })
+    : el('small', {},
+      el('abbr', {
+        text: 'OpenSkill',
+        attrs: { title: 'Estimated player skill rating (higher means stronger)' },
+      }),
+      ' ' + player.rating.toFixed(1),
+      ...(player.uncertainty == null ? [] : [
+        ' · ',
+        el('abbr', {
+          text: 'σ',
+          attrs: { title: 'Rating uncertainty (lower means more confident)' },
+        }),
+        ' ' + player.uncertainty.toFixed(1),
+      ]));
   return el('section', { className: 'sl-seat' },
     el('h4', { text: faction(player.faction) + ' · Seat ' + player.seat + (player.won == null ? '' : player.won ? ' · Victory' : ' · Defeat') }),
-    label(rating + (player.uncertainty == null ? '' : ' · σ ' + player.uncertainty.toFixed(1))),
+    ratingMeta,
     el('dl', {}, ...[
       ['Factory', player.factory ? player.factory + ' · ' + clock(player.factorySeconds) : '—'],
       ['First armed unit', clock(player.armedSeconds)], ['First damage dealt', clock(player.damageSeconds)],
@@ -47,11 +62,15 @@ function seat(player: StrategySeat) {
 
 function game(summary: StrategyGame) {
   const map = el('section', { className: 'sl-battlefield' });
+  const winner = summary.players.find(p => p.won);
+  const tagNames = [...new Set(summary.strategies.map(s => s.name))];
   const details = el('details', { className: 'sl-game' },
     el('summary', {},
       el('strong', { text: summary.players.map(p => faction(p.faction)).join(' vs ') }),
+      winner && el('span', { className: 'sl-summary-winner', text: faction(winner.faction) + ' win' }),
       el('span', { text: summary.map }),
       el('time', { text: clock(summary.duration) }),
+      tagNames.length > 0 && el('span', { className: 'sl-summary-tags', text: tagNames.join(' · ') }),
     ),
     el('div', { className: 'sl-info' },
       label(summary.id + ' · ' + summary.build + ' · Observed through ' + clock(summary.observed) + ' · — means unknown'),
@@ -116,7 +135,16 @@ function prevalence(map: StrategyMap) {
     }));
 }
 
+let librarySequence = 0;
+let libraryAbort: AbortController | undefined;
+
 export async function renderStrategyLibrary(host: HTMLElement, hash: string) {
+  const sequence = ++librarySequence;
+  libraryAbort?.abort();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  libraryAbort = controller;
+  const signal = controller?.signal;
+
   const params = new URLSearchParams(hash.split('?')[1]);
   const map = params.get('map') ?? '';
   const strategy = params.get('strategy') ?? '';
@@ -127,18 +155,19 @@ export async function renderStrategyLibrary(host: HTMLElement, hash: string) {
   if (strategy) query.set('strategy', strategy);
   if (q) query.set('q', q);
   const showGames = !!strategy || (!!map && !q);
-  const results = el('div', { className: 'sl-results', attrs: { 'aria-live': 'polite' } });
+  const status = el('p', { className: 'sl-status', text: 'Loading…', attrs: { role: 'status' } });
+  const results = el('div', { className: 'sl-results' });
   host.replaceChildren(el('a', { text: '← Lobbies', attrs: { href: '/' } }),
     el('header', {}, el('div', {}, label('Public replay analysis'), el('h1', { text: 'Strategy library' })),
-      search(q, map)), results);
-  results.replaceChildren(el('p', { text: 'Loading…' }));
+      search(q, map)), status, results);
   try {
     const [maps, selected, summaries, strategies] = await Promise.all([
-      get<StrategyMap[]>('maps'),
-      strategy ? get<KnownStrategy>('strategies/' + encodeURIComponent(strategy)) : null,
-      showGames ? get<StrategyPage<StrategyGame>>('games?' + query) : null,
-      showGames ? null : get<StrategyPage<KnownStrategy>>('strategies?' + query),
+      get<StrategyMap[]>('maps', signal),
+      strategy ? get<KnownStrategy>('strategies/' + encodeURIComponent(strategy), signal) : null,
+      showGames ? get<StrategyPage<StrategyGame>>('games?' + query, signal) : null,
+      showGames ? null : get<StrategyPage<KnownStrategy>>('strategies?' + query, signal),
     ]);
+    if (sequence !== librarySequence) return;
     const current = maps.find(m => m.map === map);
     const nav = el('nav', { className: 'sl-map-list', attrs: { 'aria-label': 'Browse maps' } });
     for (const m of [{ map: '', games: maps.reduce((n, row) => n + row.games, 0) }, ...maps]) {
@@ -156,6 +185,9 @@ export async function renderStrategyLibrary(host: HTMLElement, hash: string) {
       density,
     );
     if (strategies) {
+      status.textContent = strategies.total === 0
+        ? 'No matching strategies.'
+        : 'Showing ' + strategies.items.length + ' of ' + strategies.total + (strategies.total === 1 ? ' strategy' : ' strategies');
       content.append(el('h2', { text: q ? 'Search results' + (map ? ' · ' + map : '') : 'All strategies' }),
         el('p', { text: 'Select a map to compare common strategies and inspect game summaries.' }));
       for (const s of strategies.items) {
@@ -168,6 +200,9 @@ export async function renderStrategyLibrary(host: HTMLElement, hash: string) {
       if (!strategies.total) content.append(el('p', { text: q ? 'No strategies match this search.' : 'No strategies have been published yet.' }));
     }
     if (summaries) {
+      status.textContent = summaries.total === 0
+        ? 'No matching games.'
+        : 'Showing ' + summaries.items.length + ' of ' + summaries.total + (summaries.total === 1 ? ' game' : ' games');
       content.append(el('h2', { text: (strategy ? 'Linked games' : 'Game summaries') + ' · ' + summaries.total }),
         ...summaries.items.map(game));
       if (!summaries.total) content.append(el('p', { text: 'No matching games yet.' }));
@@ -180,8 +215,10 @@ export async function renderStrategyLibrary(host: HTMLElement, hash: string) {
     const pages = pager((strategies ?? summaries!).total, offset, { map, strategy, q });
     if (pages) content.append(pages);
   } catch {
-    const retry = el('button', { className: 'btn btn-secondary', text: 'Retry' });
+    if (sequence !== librarySequence) return;
+    status.textContent = 'Could not load this selection.';
+    const retry = el('button', { className: 'btn btn-secondary', text: 'Retry', attrs: { type: 'button' } });
     retry.addEventListener('click', () => void renderStrategyLibrary(host, hash));
-    results.replaceChildren(el('div', {}, el('p', { text: 'Could not load this selection.' }), retry, el('span', { text: ' ' }), link('All strategies', {})));
+    results.replaceChildren(el('div', {}, retry, el('span', { text: ' ' }), link('All strategies', {})));
   }
 }

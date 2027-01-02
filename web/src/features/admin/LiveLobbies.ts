@@ -10,6 +10,7 @@ import { shortModeName } from '../../gameModes.js';
 import { formatDurationShort } from '../../components/PostGameInterview.js';
 import { buildStatCard } from './summary.js';
 import { formatBytes } from './format.js';
+import { buildErrorAlert } from './confirmModal.js';
 
 const LIVE_ROOMS_REFRESH_INTERVAL_MS = 10_000;
 
@@ -79,12 +80,19 @@ export class LiveLobbies {
     roomId: string;
     action: 'stop' | 'close';
   } | null = null;
-  private liveRoomActionBusyId: string | null = null;
+  private liveRoomActionBusy: {
+    roomId: string;
+    action: 'stop' | 'close';
+  } | null = null;
 
   private actionSeq = 0;
 
   get hasContent(): boolean {
     return Boolean(this.liveRoomsData || this.liveRoomsError || this.liveRoomsLoading);
+  }
+
+  get roomCount(): number | null {
+    return this.liveRoomsData ? this.liveRoomsData.rooms.length : null;
   }
 
   reset(): void {
@@ -95,7 +103,7 @@ export class LiveLobbies {
     this.liveRoomsLoading = false;
     this.liveRoomsError = '';
     this.pendingLiveRoomAction = null;
-    this.liveRoomActionBusyId = null;
+    this.liveRoomActionBusy = null;
   }
 
   clearLiveRoomsTimer(): void {
@@ -186,7 +194,7 @@ export class LiveLobbies {
   ): Promise<void> {
     const seq = ++this.actionSeq;
     this.pendingLiveRoomAction = null;
-    this.liveRoomActionBusyId = roomId;
+    this.liveRoomActionBusy = { roomId, action };
     this.liveRoomsError = '';
     this.render();
 
@@ -197,23 +205,25 @@ export class LiveLobbies {
         await adminCloseRoom(roomId);
       }
       if (seq !== this.actionSeq) return;
-      this.liveRoomActionBusyId = null;
       await this.refreshLiveRooms();
     } catch (err) {
       if (seq !== this.actionSeq) return;
-      this.liveRoomActionBusyId = null;
       if (err instanceof ApiError && err.status === 401) {
         this.onSessionExpired();
         return;
-      } else {
-        this.liveRoomsError =
-          err instanceof Error
-            ? err.message
-            : action === 'stop'
-              ? 'Failed to stop match.'
-              : 'Failed to close lobby.';
       }
+      this.liveRoomsError =
+        err instanceof Error
+          ? err.message
+          : action === 'stop'
+            ? 'Failed to stop match.'
+            : 'Failed to close lobby.';
       this.render();
+    } finally {
+      if (seq === this.actionSeq && this.liveRoomActionBusy) {
+        this.liveRoomActionBusy = null;
+        this.render();
+      }
     }
   }
 
@@ -276,11 +286,11 @@ export class LiveLobbies {
 
     if (this.liveRoomsError) {
       panel.append(
-        el('div', {
-          className: 'alert-banner admin-live-error',
-          text: this.liveRoomsError,
-          attrs: { role: 'alert' },
-        }),
+        buildErrorAlert(
+          this.liveRoomsError,
+          () => void this.refreshLiveRooms(),
+          'admin-live-error',
+        ),
       );
     }
 
@@ -311,7 +321,7 @@ export class LiveLobbies {
 
     const statsStrip = el(
       'div',
-      { className: 'admin-live-stats-grid' },
+      { className: 'admin-live-stats-grid admin-live-stats-grid--six' },
       buildStatCard(
         'Server Pool',
         `${capacity.inUse} / ${capacity.total} in use (${portRangeText})`,
@@ -343,7 +353,11 @@ export class LiveLobbies {
 
     const tbody = el('tbody');
     for (const room of rooms) {
-      const isBusy = this.liveRoomActionBusyId === room.roomId;
+      const busyAction =
+        this.liveRoomActionBusy?.roomId === room.roomId
+          ? this.liveRoomActionBusy.action
+          : null;
+      const isBusy = busyAction !== null;
       const isConfirmStop =
         this.pendingLiveRoomAction?.roomId === room.roomId &&
         this.pendingLiveRoomAction.action === 'stop';
@@ -408,7 +422,9 @@ export class LiveLobbies {
         String(room.processCount),
       );
 
-      const actionsCell = el('td', { className: 'admin-actions-cell' });
+      const actionsCell = el('td', {
+        className: 'admin-actions-cell admin-live-actions-cell',
+      });
 
       if (isConfirmStop || isConfirmClose) {
         const actionKind = isConfirmStop ? 'stop' : 'close';
@@ -419,7 +435,12 @@ export class LiveLobbies {
               : 'admin-live-confirm-close-btn'
           }`,
           text: isConfirmStop ? 'Confirm Stop?' : 'Confirm Close?',
-          attrs: { type: 'button' },
+          attrs: {
+            type: 'button',
+            'aria-label': isConfirmStop
+              ? `Confirm stopping match in ${room.title}`
+              : `Confirm closing lobby ${room.title}`,
+          },
         });
         confirmBtn.disabled = isBusy;
         confirmBtn.addEventListener('click', () => {
@@ -429,7 +450,10 @@ export class LiveLobbies {
         const cancelBtn = el('button', {
           className: 'btn btn-ghost btn-xs admin-live-cancel-action-btn',
           text: 'Cancel',
-          attrs: { type: 'button' },
+          attrs: {
+            type: 'button',
+            'aria-label': `Cancel action for ${room.title}`,
+          },
         });
         cancelBtn.disabled = isBusy;
         cancelBtn.addEventListener('click', () => {
@@ -441,9 +465,12 @@ export class LiveLobbies {
       } else {
         if (isLiveRoomMatchActive(room)) {
           const stopBtn = el('button', {
-            className: 'btn btn-secondary btn-xs admin-live-stop-btn',
-            text: 'Stop Match',
-            attrs: { type: 'button' },
+            className: 'btn btn-danger btn-xs admin-live-stop-btn',
+            text: busyAction === 'stop' ? 'Stopping…' : 'Stop Match',
+            attrs: {
+              type: 'button',
+              'aria-label': `Stop match in ${room.title}`,
+            },
           });
           stopBtn.disabled = isBusy;
           stopBtn.addEventListener('click', () => {
@@ -457,9 +484,12 @@ export class LiveLobbies {
         }
 
         const closeBtn = el('button', {
-          className: 'btn btn-ghost btn-xs admin-live-close-btn',
-          text: 'Close Lobby',
-          attrs: { type: 'button' },
+          className: 'btn btn-danger btn-xs admin-live-close-btn',
+          text: busyAction === 'close' ? 'Closing…' : 'Close Lobby',
+          attrs: {
+            type: 'button',
+            'aria-label': `Close lobby ${room.title}`,
+          },
         });
         closeBtn.disabled = isBusy;
         closeBtn.addEventListener('click', () => {
@@ -495,22 +525,23 @@ export class LiveLobbies {
     const table = el(
       'table',
       { className: 'admin-live-table' },
+      el('caption', { className: 'visually-hidden', text: 'Live lobbies' }),
       el(
         'thead',
         undefined,
         el(
           'tr',
           undefined,
-          el('th', { text: 'Lobby' }),
-          el('th', { text: 'Mode' }),
-          el('th', { text: 'Map' }),
-          el('th', { text: 'Host' }),
-          el('th', { text: 'Players' }),
-          el('th', { text: 'Status' }),
-          el('th', { text: 'Port' }),
-          el('th', { text: 'Duration' }),
-          el('th', { text: 'Procs' }),
-          el('th', { text: 'Actions' }),
+          el('th', { text: 'Lobby', attrs: { scope: 'col' } }),
+          el('th', { text: 'Mode', attrs: { scope: 'col' } }),
+          el('th', { text: 'Map', attrs: { scope: 'col' } }),
+          el('th', { text: 'Host', attrs: { scope: 'col' } }),
+          el('th', { text: 'Players', attrs: { scope: 'col' } }),
+          el('th', { text: 'Status', attrs: { scope: 'col' } }),
+          el('th', { text: 'Port', attrs: { scope: 'col' } }),
+          el('th', { text: 'Duration', attrs: { scope: 'col' } }),
+          el('th', { text: 'Procs', attrs: { scope: 'col' } }),
+          el('th', { text: 'Actions', attrs: { scope: 'col' } }),
         ),
       ),
       tbody,
@@ -519,5 +550,4 @@ export class LiveLobbies {
     panel.append(el('div', { className: 'admin-table-wrap' }, table));
     return panel;
   }
-
 }

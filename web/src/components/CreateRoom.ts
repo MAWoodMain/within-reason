@@ -14,6 +14,7 @@ import {
   savePlayerName,
 } from '../cookies.js';
 import { clearChildren, el } from '../dom.js';
+import { wireTablistKeyboard } from '../features/lobby/tablist.js';
 import { SIMULATION_FPS } from '../rosterLogic.js';
 import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
 import { lobbyCover } from './LobbyCover.js';
@@ -233,6 +234,7 @@ export class CreateRoomView {
       });
 
       modeTabs.append(hostTab, joinTab);
+      wireTablistKeyboard(modeTabs);
       card.append(modeTabs);
     }
 
@@ -240,7 +242,7 @@ export class CreateRoomView {
       card.append(
         el(
           'div',
-          { className: 'alert-banner is-error', attrs: { role: 'alert' } },
+          { className: 'alert-banner is-error', attrs: { role: 'alert', tabindex: '-1' } },
           el('span', { text: this.errorMessage }),
         ),
       );
@@ -280,7 +282,7 @@ export class CreateRoomView {
         attrs: { role: 'presentation' },
       }, el('span', { className: 'host-section-label', text: 'Experimental modes' }));
 
-      hostTabs.forEach((spec, idx) => {
+      hostTabs.forEach((spec) => {
         const standard = spec.mode === 'custom';
         const isSelected = this.hostMode === spec.mode;
         const btn = el(
@@ -288,59 +290,89 @@ export class CreateRoomView {
           {
             className: `segmented-tab host-tab-${spec.mode} ${isSelected ? 'is-active' : ''}`.trim(),
             attrs: {
+              id: `host-mode-tab-${spec.mode}`,
               type: 'button',
               role: 'tab',
               'aria-selected': String(isSelected),
+              'aria-controls': 'host-mode-tabpanel',
               tabindex: isSelected || (standard && this.hostMode === 'resume') ? '0' : '-1',
-              ...(standard ? {} : { 'aria-label': `${spec.label} ${spec.badge}, experimental` }),
               'data-host-mode-tab': spec.mode,
             },
           },
           el('span', { className: 'host-tab-label', text: spec.label }),
-          el('span', { className: 'host-tab-badge', text: spec.badge }),
+          el('span', {
+            className: 'host-tab-badge',
+            text: spec.badge,
+            attrs: { 'aria-hidden': 'true' },
+          }),
         );
         btn.addEventListener('click', () => {
           activateHostMode(spec.mode);
         });
-        btn.addEventListener('keydown', (e) => {
-          let nextIdx: number | null = null;
-          if (e.key === 'ArrowRight') nextIdx = (idx + 1) % hostTabs.length;
-          else if (e.key === 'ArrowLeft') {
-            nextIdx = (idx - 1 + hostTabs.length) % hostTabs.length;
-          } else if (e.key === 'Home') nextIdx = 0;
-          else if (e.key === 'End') nextIdx = hostTabs.length - 1;
-          if (nextIdx !== null) {
-            e.preventDefault();
-            activateHostMode(hostTabs[nextIdx].mode);
-          }
-        });
         (standard ? hostModeTabs : experimental).append(btn);
       });
       hostModeTabs.append(experimental);
+      wireTablistKeyboard(hostModeTabs, {
+        fallbackActiveIndex: 0,
+        onActivate: (_tab, idx) => {
+          const spec = hostTabs[idx];
+          if (spec) activateHostMode(spec.mode);
+        },
+      });
+
+      const modeStep = el(
+        'div',
+        { className: 'host-step-group host-step-mode' },
+        el('div', { className: 'host-step-heading', text: '1. Choose Game Mode' }),
+        hostModeTabs,
+      );
 
       const resuming = this.hostMode === 'resume';
       const resume = el(
         'button',
         {
           className: `segmented-tab host-tab-resume${resuming ? ' is-active' : ''}`,
-          attrs: { type: 'button', 'data-host-mode-tab': 'resume', 'aria-pressed': String(resuming) },
+          attrs: {
+            id: 'host-mode-tab-resume',
+            type: 'button',
+            'data-host-mode-tab': 'resume',
+            'aria-pressed': String(resuming),
+          },
         },
         el('span', { className: 'host-tab-label', text: 'Resume Replay' }),
-        el('span', { className: 'host-tab-badge', text: '.sdfz' }),
+        el('span', {
+          className: 'host-tab-badge',
+          text: '.sdfz',
+          attrs: { 'aria-hidden': 'true' },
+        }),
       );
       resume.addEventListener('click', () => activateHostMode('resume'));
       const replaySection = el('section', {
         className: 'host-replay',
-        attrs: { 'aria-label': 'Continue a game' },
-      }, el('span', { className: 'host-section-label', text: 'Continue a game' }), resume);
+        attrs: { 'aria-label': 'Continue a saved match' },
+      }, el('span', { className: 'host-section-label', text: 'Continue a saved match?' }), resume);
+
+      const tabPanel = el('div', {
+        className: 'host-mode-tabpanel',
+        attrs: {
+          id: 'host-mode-tabpanel',
+          role: 'tabpanel',
+          'aria-labelledby': resuming
+            ? 'host-mode-tab-resume'
+            : `host-mode-tab-${this.hostMode}`,
+        },
+      });
 
       const form = el('form', {
         className: 'stack-form',
         attrs: { 'aria-labelledby': this.headingId, novalidate: '' },
       });
-      form.append(this.buildLobbyDetails(), hostModeTabs, replaySection);
-      if (this.hostMode === 'resume') this.appendReplayFields(form);
-      else this.appendCustomFields(form, this.forms[this.hostMode]);
+      form.append(modeStep, tabPanel);
+      if (this.hostMode === 'resume') {
+        this.appendReplayFields(form, tabPanel, replaySection);
+      } else {
+        this.appendCustomFields(form, tabPanel, this.forms[this.hostMode], replaySection);
+      }
       card.append(form);
       if (isModal || !this.props.showLightweightLauncher) {
         this.root.append(card);
@@ -446,7 +478,7 @@ export class CreateRoomView {
     titleGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Lobby Name (optional)',
+        text: 'Lobby Name',
         attrs: { for: 'host-room-title' },
       }),
     );
@@ -457,7 +489,7 @@ export class CreateRoomView {
         name: 'title',
         type: 'text',
         maxlength: '64',
-        placeholder: 'Thursday Night BAR',
+        placeholder: 'Optional custom lobby name',
         enterkeyhint: 'next',
       },
     });
@@ -471,7 +503,7 @@ export class CreateRoomView {
     passcodeGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Room Passcode (optional)',
+        text: 'Lobby Passcode',
         attrs: { for: 'host-passcode-input' },
       }),
     );
@@ -495,10 +527,20 @@ export class CreateRoomView {
     passcodeGroup.append(passcodeInput);
 
     row.append(titleGroup, passcodeGroup);
-    return row;
+    return el(
+      'div',
+      { className: 'host-step-group host-step-details' },
+      el('div', { className: 'host-step-heading', text: '2. Lobby Details (Optional)' }),
+      row,
+    );
   }
 
-  private appendCustomFields(form: HTMLFormElement, fields: HostForm): void {
+  private appendCustomFields(
+    form: HTMLFormElement,
+    tabPanel: HTMLElement,
+    fields: HostForm,
+    replaySection: HTMLElement,
+  ): void {
     const { label, pending, failure, className } = fields.button ?? {
       label: HOST_HEADINGS[this.hostMode],
       pending: 'Creating Lobby…',
@@ -510,7 +552,7 @@ export class CreateRoomView {
       text: this.busy ? pending : label,
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
-    fields.append(form, {
+    fields.append(tabPanel, {
       submit: submitBtn,
       isBusy: () => this.busy,
       refresh: selector => {
@@ -520,7 +562,7 @@ export class CreateRoomView {
       },
       dropHostAuth: message => this.dropHostAuth(message),
     });
-    form.append(submitBtn);
+    form.append(this.buildLobbyDetails(), submitBtn, replaySection);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (this.busy || submitBtn.disabled) return;
@@ -564,7 +606,11 @@ export class CreateRoomView {
     });
   }
 
-  private appendReplayFields(form: HTMLFormElement): void {
+  private appendReplayFields(
+    form: HTMLFormElement,
+    tabPanel: HTMLElement,
+    replaySection: HTMLElement,
+  ): void {
     // Source toggle fieldset
     const sourceFieldset = el('fieldset', { className: 'fieldset' },
       el('legend', { className: 'field-label', text: 'Replay Source' }),
@@ -629,16 +675,38 @@ export class CreateRoomView {
         className: 'file-drop-label',
         attrs: { for: fileId },
       });
+      const headingEl = el('strong', {
+        text: this.selectedFile ? 'Selected:' : 'Select .sdfz replay',
+      });
       const fileNameEl = el('span', {
         className: 'file-name',
         text: this.selectedFile
           ? `${this.selectedFile.name} (${(this.selectedFile.size / (1024 * 1024)).toFixed(2)} MB)`
           : 'Drop .sdfz file or click to browse',
       });
-      label.append(
-        el('strong', { text: this.selectedFile ? 'Selected:' : 'Select .sdfz replay' }),
-        fileNameEl,
-      );
+      const clearFileBtn = el('button', {
+        className: 'btn btn-ghost btn-xs file-drop-clear-btn',
+        text: 'Clear',
+        attrs: {
+          type: 'button',
+          'aria-label': 'Clear selected replay file',
+        },
+      });
+      clearFileBtn.hidden = !this.selectedFile;
+
+      const syncSelectedFileUi = () => {
+        if (this.selectedFile) {
+          headingEl.textContent = 'Selected:';
+          fileNameEl.textContent = `${this.selectedFile.name} (${(this.selectedFile.size / (1024 * 1024)).toFixed(2)} MB)`;
+          clearFileBtn.hidden = false;
+        } else {
+          headingEl.textContent = 'Select .sdfz replay';
+          fileNameEl.textContent = 'Drop .sdfz file or click to browse';
+          clearFileBtn.hidden = true;
+        }
+      };
+
+      label.append(headingEl, fileNameEl);
       fileInput = el('input', {
         className: 'file-input',
         attrs: {
@@ -650,9 +718,14 @@ export class CreateRoomView {
       });
       fileInput.addEventListener('change', () => {
         this.selectedFile = fileInput?.files?.[0] ?? null;
-        if (this.selectedFile) {
-          fileNameEl.textContent = `${this.selectedFile.name} (${(this.selectedFile.size / (1024 * 1024)).toFixed(2)} MB)`;
-        }
+        syncSelectedFileUi();
+      });
+      clearFileBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this.selectedFile = null;
+        if (fileInput) fileInput.value = '';
+        syncSelectedFileUi();
       });
 
       dropZone.addEventListener('dragover', (e) => {
@@ -668,11 +741,11 @@ export class CreateRoomView {
         const dropped = e.dataTransfer?.files?.[0];
         if (dropped) {
           this.selectedFile = dropped;
-          fileNameEl.textContent = `${dropped.name} (${(dropped.size / (1024 * 1024)).toFixed(2)} MB)`;
+          syncSelectedFileUi();
         }
       });
 
-      dropZone.append(fileInput, label);
+      dropZone.append(fileInput, label, clearFileBtn);
       sourceFieldset.append(dropZone);
     } else if (this.sourceMode === 'url') {
       const urlGroup = el('div', { className: 'field' });
@@ -704,7 +777,6 @@ export class CreateRoomView {
       sourceFieldset.append(urlGroup);
     }
 
-    // Two-column grid for Passcode & Host Display Name
     // Optional initial target minutes
     const startTimeGroup = el('div', { className: 'field' });
     startTimeGroup.append(
@@ -733,19 +805,30 @@ export class CreateRoomView {
 
     const submitBtn = el('button', {
       className: 'btn btn-primary btn-lg',
-      text: this.busy ? 'Analyzing…' : 'Create Room',
+      text: this.busy ? 'Analyzing…' : HOST_HEADINGS.resume,
       attrs: { type: 'submit', ...(this.busy ? { disabled: '' } : {}) },
     });
 
-    form.append(
+    tabPanel.append(
       lobbyCover({
         art: 'resume-replay',
         kicker: 'Replay file or BAR link',
         title: 'Resume Replay',
         description: 'Pick a moment in a recorded battle. Give friends or bots command of the armies and play out a different ending.',
       }),
-      sourceFieldset, startTimeGroup, submitBtn,
+      sourceFieldset,
+      startTimeGroup,
     );
+    form.append(this.buildLobbyDetails(), submitBtn, replaySection);
+
+    const focusReplayError = (targetId?: string) => {
+      const target = targetId ? document.getElementById(targetId) : null;
+      if (target) {
+        target.focus?.();
+        return;
+      }
+      this.root.querySelector<HTMLElement>('.alert-banner')?.focus?.();
+    };
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -762,11 +845,13 @@ export class CreateRoomView {
       if (this.sourceMode === 'file' && !this.selectedFile) {
         this.errorMessage = 'Please select a .sdfz replay file to upload.';
         this.render();
+        focusReplayError('replay-file-input');
         return;
       }
       if (this.sourceMode === 'url' && (!urlInput || !urlInput.value.trim())) {
         this.errorMessage = 'Please enter a valid HTTPS replay URL.';
         this.render();
+        focusReplayError('replay-url-input');
         return;
       }
       if (rawMin.length > 0) {
@@ -774,6 +859,7 @@ export class CreateRoomView {
         if (!Number.isFinite(mins) || mins < 0) {
           this.errorMessage = 'Initial resume minute must be 0 or greater.';
           this.render();
+          focusReplayError('initial-minute-input');
           return;
         }
         targetFrame = Math.max(1, Math.round(mins * 60 * SIMULATION_FPS));
@@ -823,6 +909,7 @@ export class CreateRoomView {
             ? err.message
             : 'Failed to create room';
         this.render();
+        focusReplayError();
       }
     });
   }
@@ -864,7 +951,7 @@ export class CreateRoomView {
     passcodeGroup.append(
       el('label', {
         className: 'field-label',
-        text: 'Room Passcode',
+        text: 'Lobby Passcode (if required)',
         attrs: { for: 'join-passcode' },
       }),
     );
@@ -876,7 +963,6 @@ export class CreateRoomView {
         type: 'password',
         placeholder: 'Passcode',
         autocomplete: 'off',
-        required: '',
       },
     });
     passcodeInput.value = this.joinPasscode;

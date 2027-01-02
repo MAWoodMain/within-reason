@@ -202,3 +202,48 @@ test('a changed download cannot replace the app or prevent exit', async t => {
   assert.equal(updater.status().phase, 'error');
   assert.equal(fs.readFileSync(f.image, 'utf8'), 'old');
 });
+
+test('updater emits byte-level download percentages and supports cancelling an active download', async t => {
+  const f = fixture(t);
+  const percents = [];
+  const updater = f.make({
+    onChange: s => {
+      if (s.phase === 'downloading' && typeof s.percent === 'number') percents.push(s.percent);
+    },
+    fetcher: async url => {
+      if (url === f.config.updateUrl) return new Response(f.signed);
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(Buffer.from('n'));
+          controller.enqueue(Buffer.from('e'));
+          controller.enqueue(Buffer.from('w'));
+          controller.close();
+        },
+      });
+      return new Response(stream);
+    },
+  });
+  const done = await updater.check();
+  assert.equal(done.phase, 'ready');
+  assert.equal(done.percent, 100);
+  assert.ok(percents.includes(0));
+  assert.ok(percents.some(p => p > 0 && p < 100));
+  assert.ok(percents.includes(100));
+
+  let releaseDownload;
+  const cancelling = f.make({
+    fetcher: async (url, { signal }) => {
+      if (url === f.config.updateUrl) return new Response(f.signed);
+      return new Promise((_, reject) => {
+        releaseDownload = () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+        signal.addEventListener('abort', releaseDownload, { once: true });
+      });
+    },
+  });
+  const inFlight = cancelling.check();
+  await new Promise(resolve => setImmediate(resolve));
+  cancelling.cancel();
+  const cancelledState = await inFlight;
+  assert.equal(cancelledState.phase, 'idle');
+  assert.match(cancelledState.message, /cancelled/i);
+});

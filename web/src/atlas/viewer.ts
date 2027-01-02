@@ -82,21 +82,59 @@ function paint(color: string, map?: Texture, secondary?: Texture) {
   return material
 }
 
+let sharedRenderer: WebGLRenderer | undefined
+let sharedContextLost = false
+
+function getSharedRenderer(): WebGLRenderer {
+  if (sharedRenderer && !sharedContextLost) {
+    const gl = sharedRenderer.getContext?.()
+    if (!gl?.isContextLost?.()) return sharedRenderer
+    sharedRenderer.dispose()
+    sharedRenderer = undefined
+  }
+  sharedContextLost = false
+  const renderer = new WebGLRenderer({ alpha: true, antialias: true })
+  renderer.toneMapping = NeutralToneMapping
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.type = PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate = false
+  renderer.domElement.addEventListener('webglcontextlost', event => {
+    event.preventDefault()
+    sharedContextLost = true
+  })
+  sharedRenderer = renderer
+  return renderer
+}
+
 export function mountViewer(
   host: HTMLElement,
   model: NonNullable<AtlasUnit['model']>,
   color: string,
   onStatus: (state: 'ready' | 'error') => void,
+  initialInteractive = true,
 ) {
   const request = new AbortController()
   const { signal } = request
   const cleanups: (() => void)[] = []
   const camera = new OrthographicCamera(-1, 1, 1, -1, 0.01, 24)
   let controls: OrbitControls | undefined
+  let activeCanvas: HTMLCanvasElement | undefined
+  let interactive = initialInteractive
   let frame = 0
   let rotating = false
   let previousTime = 0
 
+  function applyInteractive() {
+    if (controls) controls.enabled = interactive
+    if (activeCanvas) {
+      activeCanvas.style.touchAction = interactive ? 'none' : 'pan-y'
+      activeCanvas.style.cursor = interactive ? 'grab' : 'default'
+    }
+  }
+  function setInteractive(enabled: boolean) {
+    interactive = enabled
+    applyInteractive()
+  }
   function spin(time: number) {
     if (!controls || !rotating || signal.aborted) return
     controls.autoRotate = true
@@ -118,12 +156,19 @@ export function mountViewer(
   }
 
   async function start() {
-    const renderer = new WebGLRenderer({ alpha: true, antialias: true })
+    const renderer = getSharedRenderer()
     const canvas = renderer.domElement
+    activeCanvas = canvas
+    canvas.addEventListener('webglcontextlost', event => {
+      event.preventDefault()
+      if (signal.aborted) return
+      sharedContextLost = true
+      dispose()
+      onStatus('error')
+    }, { signal })
     cleanups.push(() => {
-      canvas.remove()
-      renderer.dispose()
-      renderer.forceContextLoss()
+      if (canvas.parentNode === host) canvas.remove()
+      renderer.renderLists.dispose()
     })
     const texture = async (url?: string) => {
       if (!url) return
@@ -220,6 +265,8 @@ export function mountViewer(
 
     Object.assign(canvas.style, { display: 'block', width: '100%', height: '100%', cursor: 'grab' })
     canvas.tabIndex = 0
+    canvas.setAttribute('role', 'application')
+    canvas.setAttribute('aria-roledescription', '3D model viewer')
     canvas.setAttribute('aria-label', '3D model. Use arrow keys to rotate, plus and minus to zoom, Home to reset.')
     canvas.addEventListener('keydown', event => {
       if (!controls || event.altKey || event.ctrlKey || event.metaKey) return
@@ -251,8 +298,9 @@ export function mountViewer(
     controls.autoRotateSpeed = 1.75
     controls.update()
     controls.saveState()
-    controls.addEventListener('start', () => { canvas.style.cursor = 'grabbing' })
-    controls.addEventListener('end', () => { canvas.style.cursor = 'grab' })
+    applyInteractive()
+    controls.addEventListener('start', () => { if (interactive) canvas.style.cursor = 'grabbing' })
+    controls.addEventListener('end', () => { canvas.style.cursor = interactive ? 'grab' : 'default' })
     controls.addEventListener('change', draw)
     const observer = new ResizeObserver(resize)
     observer.observe(host)
@@ -270,5 +318,5 @@ export function mountViewer(
     dispose()
     onStatus('error')
   })
-  return { reset: () => controls?.reset(), rotate, dispose }
+  return { reset: () => controls?.reset(), rotate, setInteractive, dispose }
 }

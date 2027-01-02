@@ -1,4 +1,5 @@
 import {
+  type BarMutatorUnitSummary,
   type CustomGameMode,
   type LastCompletedMatchReportRef,
   type LastCompletedMatchSummary,
@@ -18,9 +19,38 @@ import { clearChildren, el } from '../dom.js';
 const DISMISSED_STORAGE_KEY = 'within-reason:dismissed-interview-matches';
 const MAX_DISMISSED_HISTORY = 20;
 
-const TD_TOWER_NAME_BY_ID = new Map<string, string>(
-  TD_BUILTIN_TOWERS.map((tower) => [tower.id, tower.name]),
-);
+const TD_TOWER_NAME_BY_ID = new Map<string, string>([
+  ...TD_BUILTIN_TOWERS.map((tower): [string, string] => [tower.id, tower.name]),
+  ['zzz_skyfair_springneedle', 'Spring Needle'],
+  ['zzz_skyfair_spoolspinner', 'Spool Spinner'],
+  ['zzz_skyfair_confettimortar', 'Confetti Mortar'],
+  ['zzz_skyfair_rivetpress', 'Rivet Press'],
+  ['zzz_skyfair_kitereel', 'Kite Reel'],
+  ['zzz_skyfair_skylance', 'Sky Lance'],
+  ['zzz_skyfair_lanternhouse', 'Lantern House'],
+]);
+
+function resolveTdTowerDisplayName(
+  id: string,
+  customUnitNames?: ReadonlyMap<string, string>,
+): string {
+  const fromCatalog = customUnitNames?.get(id);
+  if (fromCatalog) return fromCatalog;
+  const known = TD_TOWER_NAME_BY_ID.get(id);
+  if (known) return known;
+  if (id.startsWith('zzz_')) {
+    const cleaned = id
+      .replace(/^zzz_/, '')
+      .replace(/^td_twr_/, '')
+      .replace(/^td_/, '')
+      .replace(/_/g, ' ')
+      .trim();
+    if (cleaned.length > 0) {
+      return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase());
+    }
+  }
+  return id;
+}
 
 const FALLBACK_TD_TOWER_CHOICES = TD_BUILTIN_TOWERS.slice(0, 8).map((tower) => ({
   id: tower.id,
@@ -46,6 +76,7 @@ export function filterPlayerReports(
 
 export function getModeFeedbackChips(
   summary: Pick<LastCompletedMatchSummary, 'gameMode' | 'builtTowers'>,
+  customUnitNames?: ReadonlyMap<string, string>,
 ): ModeFeedbackChips {
   const mode: CustomGameMode = summary.gameMode;
   if (mode === 'td') {
@@ -60,7 +91,7 @@ export function getModeFeedbackChips(
         seen.add(id);
         choices.push({
           id,
-          label: TD_TOWER_NAME_BY_ID.get(id) ?? id,
+          label: resolveTdTowerDisplayName(id, customUnitNames),
         });
       }
       return {
@@ -227,7 +258,7 @@ function createEmptyDraft(): InterviewDraft {
     tags: new Set(),
     reportAnnotations: new Map(),
     freeText: '',
-    collapsed: false,
+    collapsed: true,
     submittedOnce: false,
     submitting: false,
     statusMessage: '',
@@ -249,6 +280,10 @@ export class PostGameInterview {
   private fetchedMatchIds = new Set<string>();
   private renderedReportIdsKey = '';
   private renderedBuiltTowersKey = '';
+  private customUnitNames = new Map<string, string>();
+  private confirmingDismiss = false;
+  private dismissConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private headerActionsEl: HTMLElement | null = null;
   private destroyed = false;
 
   // Live DOM refs for non-destructive updates
@@ -277,10 +312,35 @@ export class PostGameInterview {
     this.root.hidden = true;
   }
 
+  setCustomUnitsCatalog(units: readonly BarMutatorUnitSummary[]): void {
+    this.customUnitNames.clear();
+    for (const u of units) {
+      if (u.id && u.name) {
+        this.customUnitNames.set(u.id, u.name);
+      }
+    }
+    if (this.currentSummary && this.dirtyFields.size === 0) {
+      this.buildCard();
+    }
+  }
+
+  private clearDismissConfirm(): void {
+    this.confirmingDismiss = false;
+    if (this.dismissConfirmTimer !== null) {
+      clearTimeout(this.dismissConfirmTimer);
+      this.dismissConfirmTimer = null;
+    }
+  }
+
   destroy(): void {
     this.destroyed = true;
+    this.clearDismissConfirm();
     clearChildren(this.root);
     this.root.hidden = true;
+  }
+
+  private hasUnsavedDraft(): boolean {
+    return this.dirtyFields.size > 0 && !this.draft.submittedOnce;
   }
 
   private isDismissed(matchId: string): boolean {
@@ -289,12 +349,91 @@ export class PostGameInterview {
 
   private dismissCurrentMatch(): void {
     if (!this.activeMatchId) return;
+    this.clearDismissConfirm();
     this.dismissedMatchIds.add(this.activeMatchId);
     writeDismissedToSessionStorage(this.dismissedMatchIds);
     this.activeMatchId = null;
     this.currentSummary = null;
     clearChildren(this.root);
     this.root.hidden = true;
+  }
+
+  private renderHeaderActions(): void {
+    const container = this.headerActionsEl;
+    if (!container) return;
+    clearChildren(container);
+
+    this.collapseBtn = el('button', {
+      className: 'btn btn-ghost btn-xs interview-collapse-btn',
+      text: this.draft.collapsed ? 'Expand' : 'Collapse',
+      attrs: {
+        type: 'button',
+        'aria-expanded': this.draft.collapsed ? 'false' : 'true',
+      },
+    });
+    this.collapseBtn.addEventListener('click', () => {
+      this.draft.collapsed = !this.draft.collapsed;
+      if (this.bodyEl) {
+        this.bodyEl.hidden = this.draft.collapsed;
+      }
+      if (this.collapseBtn) {
+        this.collapseBtn.textContent = this.draft.collapsed
+          ? 'Expand'
+          : 'Collapse';
+        this.collapseBtn.setAttribute(
+          'aria-expanded',
+          this.draft.collapsed ? 'false' : 'true',
+        );
+      }
+    });
+
+    container.append(this.collapseBtn);
+
+    if (this.confirmingDismiss) {
+      const confirmDiscardBtn = el('button', {
+        className: 'btn btn-danger btn-xs interview-dismiss-confirm-btn',
+        text: 'Discard feedback?',
+        attrs: { type: 'button' },
+      });
+      confirmDiscardBtn.addEventListener('click', () => {
+        this.dismissCurrentMatch();
+      });
+      const cancelDiscardBtn = el('button', {
+        className: 'btn btn-ghost btn-xs interview-dismiss-cancel-btn',
+        text: 'Cancel',
+        attrs: { type: 'button' },
+      });
+      cancelDiscardBtn.addEventListener('click', () => {
+        this.clearDismissConfirm();
+        this.renderHeaderActions();
+      });
+      container.append(confirmDiscardBtn, cancelDiscardBtn);
+      return;
+    }
+
+    const dismissBtn = el('button', {
+      className: 'btn btn-ghost btn-xs interview-dismiss-btn',
+      text: '×',
+      attrs: {
+        type: 'button',
+        'aria-label': 'Dismiss quick match feedback',
+        title: 'Dismiss',
+      },
+    });
+    dismissBtn.addEventListener('click', () => {
+      if (this.hasUnsavedDraft()) {
+        this.clearDismissConfirm();
+        this.confirmingDismiss = true;
+        this.dismissConfirmTimer = setTimeout(() => {
+          this.clearDismissConfirm();
+          if (!this.destroyed) this.renderHeaderActions();
+        }, 10_000);
+        this.renderHeaderActions();
+        return;
+      }
+      this.dismissCurrentMatch();
+    });
+    container.append(dismissBtn);
   }
 
   render(
@@ -493,42 +632,9 @@ export class PostGameInterview {
       : null;
     this.updateGlasswakeStats(summary);
 
-    this.collapseBtn = el('button', {
-      className: 'btn btn-ghost btn-xs interview-collapse-btn',
-      text: this.draft.collapsed ? 'Expand' : 'Collapse',
-      attrs: {
-        type: 'button',
-        'aria-expanded': this.draft.collapsed ? 'false' : 'true',
-      },
-    });
-    this.collapseBtn.addEventListener('click', () => {
-      this.draft.collapsed = !this.draft.collapsed;
-      if (this.bodyEl) {
-        this.bodyEl.hidden = this.draft.collapsed;
-      }
-      if (this.collapseBtn) {
-        this.collapseBtn.textContent = this.draft.collapsed
-          ? 'Expand'
-          : 'Collapse';
-        this.collapseBtn.setAttribute(
-          'aria-expanded',
-          this.draft.collapsed ? 'false' : 'true',
-        );
-      }
-    });
-
-    const dismissBtn = el('button', {
-      className: 'btn btn-ghost btn-xs interview-dismiss-btn',
-      text: '×',
-      attrs: {
-        type: 'button',
-        'aria-label': 'Dismiss quick match feedback',
-        title: 'Dismiss',
-      },
-    });
-    dismissBtn.addEventListener('click', () => {
-      this.dismissCurrentMatch();
-    });
+    this.clearDismissConfirm();
+    this.headerActionsEl = el('div', { className: 'interview-header-actions' });
+    this.renderHeaderActions();
 
     const header = el(
       'div',
@@ -543,12 +649,7 @@ export class PostGameInterview {
         this.summaryMetaEl,
         this.glasswakeStats,
       ),
-      el(
-        'div',
-        { className: 'interview-header-actions' },
-        this.collapseBtn,
-        dismissBtn,
-      ),
+      this.headerActionsEl,
     );
 
     this.bodyEl = el('div', { className: 'interview-body' });
@@ -623,7 +724,7 @@ export class PostGameInterview {
     diffRow.append(diffGroup);
     step1.append(funRow, diffRow);
 
-    const modeChips = getModeFeedbackChips(summary);
+    const modeChips = getModeFeedbackChips(summary, this.customUnitNames);
     if (summary.gameMode === 'td') {
       if (!modeChips.weakStrongFromBuilt) {
         step1.append(
@@ -639,9 +740,13 @@ export class PostGameInterview {
         el('span', {
           className: 'field-label interview-label',
           text: 'Felt too weak',
+          attrs: { id: 'interview-weak-label' },
         }),
       );
-      const weakGroup = el('div', { className: 'interview-pill-group' });
+      const weakGroup = el('div', {
+        className: 'interview-pill-group',
+        attrs: { role: 'group', 'aria-labelledby': 'interview-weak-label' },
+      });
       for (const choice of modeChips.weakStrongChoices) {
         const btn = el('button', {
           className: 'interview-chip-btn',
@@ -671,9 +776,13 @@ export class PostGameInterview {
         el('span', {
           className: 'field-label interview-label',
           text: 'Felt too strong',
+          attrs: { id: 'interview-strong-label' },
         }),
       );
-      const strongGroup = el('div', { className: 'interview-pill-group' });
+      const strongGroup = el('div', {
+        className: 'interview-pill-group',
+        attrs: { role: 'group', 'aria-labelledby': 'interview-strong-label' },
+      });
       for (const choice of modeChips.weakStrongChoices) {
         const btn = el('button', {
           className: 'interview-chip-btn',
@@ -706,6 +815,7 @@ export class PostGameInterview {
       const waveInput = el('input', {
         className: 'input input-compact input-mono interview-wave-input',
         attrs: {
+          id: 'interview-unfair-wave',
           type: 'number',
           min: '1',
           max: String(waveMax),
@@ -725,6 +835,7 @@ export class PostGameInterview {
         el('label', {
           className: 'field-label interview-label',
           text: 'Unfair wave #',
+          attrs: { for: 'interview-unfair-wave' },
         }),
         waveInput,
       );
@@ -734,9 +845,16 @@ export class PostGameInterview {
     if (modeChips.tags.length > 0) {
       const tagsRow = el('div', { className: 'interview-control-row' });
       tagsRow.append(
-        el('span', { className: 'field-label interview-label', text: 'Focus Areas' }),
+        el('span', {
+          className: 'field-label interview-label',
+          text: 'Focus Areas',
+          attrs: { id: 'interview-tags-label' },
+        }),
       );
-      const tagsGroup = el('div', { className: 'interview-pill-group' });
+      const tagsGroup = el('div', {
+        className: 'interview-pill-group',
+        attrs: { role: 'group', 'aria-labelledby': 'interview-tags-label' },
+      });
       for (const tag of modeChips.tags) {
         const btn = el('button', {
           className: 'interview-chip-btn',

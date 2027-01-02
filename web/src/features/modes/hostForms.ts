@@ -22,14 +22,14 @@ export type HostMode = keyof typeof HOST_HEADINGS;
 export const HOST_HEADINGS = {
   custom: `Create ${gameModeNames.standard} Lobby`,
   armsrace: `Create ${gameModeNames.armsrace} Lobby`,
-  moba: `Create ${gameModeNames.moba} Match`,
-  td: `Create ${gameModeNames.td} Match`,
+  moba: `Create ${gameModeNames.moba} Lobby`,
+  td: `Create ${gameModeNames.td} Lobby`,
   rtd: `Create ${gameModeNames.rtd} Lobby`,
   siege: `Create ${gameModeNames.siege} Lobby`,
   glasswake: `Create ${gameModeNames.glasswake} Lobby`,
   scav: `Create ${gameModeNames.scav} Lobby`,
   lasttoll: `Create ${gameModeNames.lasttoll} Lobby`,
-  resume: 'Create Resume Room',
+  resume: 'Create Resume Lobby',
 };
 
 const allTabs: Array<{ mode: Exclude<HostMode, 'resume'>; label: string; badge: string }> = [
@@ -57,7 +57,7 @@ export interface HostContext {
 
 export interface HostForm {
   readonly button?: { label: string; pending: string; failure: string; className: string };
-  append(form: HTMLFormElement, context: HostContext): void;
+  append(container: HTMLElement, context: HostContext): void;
   params(): CreateCustomRoomParams | undefined;
 }
 

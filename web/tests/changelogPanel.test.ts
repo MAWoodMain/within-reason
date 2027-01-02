@@ -31,12 +31,12 @@ describe('Changelog panel', () => {
     try {
       await flushRealTimers();
 
-      expect(dom.rootNode.querySelector('.guide-link')?.getAttribute('href')).toBe('/#guide');
       const grid = dom.rootNode.querySelector('.room-browser-main-grid');
       expect(grid).not.toBeNull();
 
       const lobbiesSection = grid?.querySelector('.room-browser-panel');
       expect(lobbiesSection?.getAttribute('aria-labelledby')).toBe('room-browser-heading');
+      expect(lobbiesSection?.querySelector('#room-browser-heading')?.tagName).toBe('H1');
 
       const changelogAside = grid?.querySelector('.changelog-panel');
       expect(changelogAside?.tagName).toBe('ASIDE');
@@ -53,8 +53,10 @@ describe('Changelog panel', () => {
       expect(entries.length).toBeGreaterThanOrEqual(10);
 
       const firstEntry = entries[0];
-      const entryTitle = findNodes(firstEntry, (n) => n.tagName === 'H3')[0];
+      const entryTitle = firstEntry.querySelector('.changelog-entry-title');
+      expect(entryTitle?.tagName).toBe('SPAN');
       expect(entryTitle?.textContent.trim().length).toBeGreaterThan(0);
+      expect(findNodes(firstEntry, (n) => n.tagName === 'H3')).toHaveLength(0);
 
       const timeEl = findNodes(firstEntry, (n) => n.tagName === 'TIME')[0];
       expect(timeEl?.getAttribute('datetime')).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
@@ -76,11 +78,17 @@ describe('Changelog panel', () => {
     ).join('\n'));
     const panel = buildChangelogPanel(entries);
     const highlights = panel.querySelector('.changelog-highlights');
-    const titles = findNodes(highlights, n => n.tagName === 'H3');
+    const sectionHeading = highlights?.querySelector('.changelog-subtitle');
+    expect(sectionHeading?.tagName).toBe('H3');
+    expect(sectionHeading?.textContent).toBe('Latest features');
+    const titles = findNodes(highlights, n => n.classList.contains('changelog-entry-title'));
+    expect(titles.every(n => n.tagName === 'SPAN')).toBe(true);
     expect(titles.map(n => n.textContent)).toEqual(['Update 2', 'Update 3', 'Update 4']);
     const groups = findNodes(panel, n => n.classList.contains('changelog-group'));
     expect(groups.map(group => group.querySelector('.changelog-entry-title')?.textContent))
       .toEqual(['Update 5', 'Update 1', 'Update 0']);
+    const counts = findNodes(panel, n => n.classList.contains('changelog-count'));
+    expect(counts.every(c => c.querySelector('.visually-hidden')?.textContent.includes('entr'))).toBe(true);
     expect(groups.every(group => group.getAttribute('open') === null)).toBe(true);
     expect(findNodes(panel, n => n.getAttribute('open') === '')).toHaveLength(1);
   });

@@ -3,13 +3,16 @@ import { PortPool } from './PortPool.js';
 import type { InfrastructureChange, InfrastructureStatus, ReleaseAction, ReleaseStatus, RuntimeSettings } from '@within-reason/shared';
 import { adminInfrastructure, ApiError, requestRelease } from '../../api.js';
 import { el } from '../../dom.js';
-import { formatBytes } from './format.js';
+import { formatBytes, formatTimestamp } from './format.js';
 import { buildStatCard } from './summary.js';
+import { buildErrorAlert, confirmActionModal } from './confirmModal.js';
 import './replay-analysis.css';
 
 const hint = (text: string) => el('p', { className: 'field-hint', text });
 const title = (text: string) => el('h3', { className: 'panel-title', text });
-const button = (text: string) => el('button', { className: 'btn btn-secondary btn-sm', text, attrs: { type: 'button' } });
+const button = (text: string, tone: 'secondary' | 'danger' = 'secondary') =>
+  el('button', { className: `btn btn-${tone} btn-sm`, text, attrs: { type: 'button' } });
+
 const fields = [
   ['maxGameServers', 'Concurrent games'],
   ['lobbyIdleTimeoutMinutes', 'Idle lobby (min)'],
@@ -42,7 +45,7 @@ function historyItem(item: InfrastructureStatus['history'][number]) {
   }
   return el('div', { className: 'ra-event' },
     el('strong', { text: (item.reset ? 'Restored host defaults · ' : '') + (changes.join(' · ') || 'Updated overrides') }),
-    hint(new Date(item.at).toLocaleString() + ' · ' + item.actor + ' · Revision ' + item.revision));
+    hint(formatTimestamp(item.at) + ' · ' + item.actor + ' · Revision ' + item.revision));
 }
 
 export class InfrastructurePanel {
@@ -52,9 +55,10 @@ export class InfrastructurePanel {
   private readonly host = hint('');
   private readonly history = el('div', { className: 'ra-stack' });
   private readonly message = el('p', { className: 'field-hint', attrs: { role: 'status' } });
+  private readonly errorSlot = el('div', { className: 'ra-stack' });
   private readonly refresh = button('Reload settings');
   private readonly reset = button('Use host defaults');
-  private readonly save = el('button', { className: 'btn btn-primary', text: 'Apply changes', attrs: { type: 'submit' } });
+  private readonly save = el('button', { className: 'btn btn-primary btn-sm', text: 'Apply changes', attrs: { type: 'submit' } });
   private readonly inputs = fields.map(() => el('input', { className: 'input',
     attrs: { type: 'number', required: '', min: '1', step: '1' } }));
   private readonly automatic = el('input', { attrs: { type: 'checkbox' } });
@@ -73,11 +77,16 @@ export class InfrastructurePanel {
     hint('Capacity applies immediately to new starts. Running games keep their ports. Existing countdowns keep their deadlines.'),
     el('div', { className: 'ra-actions' }, this.save, this.reset));
   private readonly releases = el('section', { className: 'panel ra-stack' });
-  private readonly feedback = el('p', { attrs: { role: 'status' } });
+  private readonly feedbackSlot = el('div', { className: 'ra-stack' });
   readonly root = el('div', { className: 'ra-dashboard' },
     el('section', { className: 'panel ra-stack' },
-      el('div', { className: 'ra-heading' }, title('Game servers'), el('div',{className:'ra-actions'},el('a',{attrs:{href:'/admin/infrastructure/ports'},text:'Port management'}),el('a',{attrs:{href:'/admin/infrastructure/backups'},text:'Backups'}),el('a',{attrs:{href:'/admin/infrastructure/map-cache'},text:'Map cache'}),this.refresh)),
-      this.stats, this.state, this.workers, this.form, this.message),
+      el('div', { className: 'ra-heading' }, title('Game servers'),
+        el('div', { className: 'ra-actions' },
+          el('a', { attrs: { href: '/admin/infrastructure/ports' }, text: 'Port management' }),
+          el('a', { attrs: { href: '/admin/infrastructure/backups' }, text: 'Database backups' }),
+          el('a', { attrs: { href: '/admin/infrastructure/map-cache' }, text: 'Map cache' }),
+          this.refresh)),
+      this.stats, this.state, this.workers, this.form, this.message, this.errorSlot),
     this.releases,
     el('section', { className: 'panel ra-stack' }, title('Recent settings changes'), this.history));
 
@@ -98,9 +107,9 @@ export class InfrastructurePanel {
       });
       this.form.replaceChildren(this.ports.root, this.host, el('div', { className: 'ra-actions' },
         this.save, this.refresh, el('a', { text: 'Game servers', attrs: { href: '/admin/infrastructure' } })));
-      this.root.replaceChildren(el('section', { className: 'panel ra-stack' }, this.form, this.message));
+      this.root.replaceChildren(el('section', { className: 'panel ra-stack' }, this.form, this.message, this.errorSlot));
     }
-    if (page === 'releases') this.root.replaceChildren(this.releases, this.message);
+    if (page === 'releases') this.root.replaceChildren(this.releases, this.message, this.errorSlot);
     this.releases.hidden = this.form.hidden = true;
     this.save.disabled = true;
     this.refresh.addEventListener('click', () => void this.load(undefined, true));
@@ -137,10 +146,13 @@ export class InfrastructurePanel {
           values.scaling[key] = Number(this.limits[i]!.value);
         }
         if (values.scaling.minimum > values.maxGameServers || values.scaling.spare > values.maxGameServers) {
-          this.message.textContent = 'Minimum and spare workers cannot exceed concurrent games.';
+          this.errorSlot.replaceChildren(
+            buildErrorAlert('Minimum and spare workers cannot exceed concurrent games.'),
+          );
           return;
         }
       }
+      this.errorSlot.replaceChildren();
       void this.load({ revision: this.current.revision, settings: this.resetting && !values.forwardedPorts ? null : values });
     });
     void this.load();
@@ -159,19 +171,46 @@ export class InfrastructurePanel {
     }
     const r = status;
     const offline = Date.now() - r.heartbeat > 120000;
-    const control = (name: string, action: ReleaseAction, disabled = false) => {
-      const item = button(name);
+    const control = (
+      name: string,
+      action: ReleaseAction,
+      disabled = false,
+      danger = false,
+    ) => {
+      const item = button(name, danger ? 'danger' : 'secondary');
       item.disabled = disabled || offline || !!r.pending;
       item.addEventListener('click', async () => {
-        if (['rollback', 'deploy', 'enable'].includes(action) &&
-            !window.confirm(name + '? Updates to the lobby may require a reconnect. Running games keep their workers.')) return;
+        if (['rollback', 'deploy', 'enable'].includes(action)) {
+          const ok = await confirmActionModal({
+            title: name,
+            message: 'Updates to the lobby may require a reconnect. Running games keep their workers.',
+            confirmLabel:
+              action === 'rollback'
+                ? 'Roll back'
+                : action === 'deploy'
+                  ? 'Deploy release'
+                  : 'Enable updates',
+            danger: action === 'rollback',
+            trigger: item,
+          });
+          if (!ok) return;
+        }
         item.disabled = true;
+        item.textContent = 'Working…';
+        this.feedbackSlot.replaceChildren();
         try {
           await requestRelease(this.controller.signal, r.revision, action);
-          this.feedback.textContent = '';
           await this.load();
         } catch {
-          this.feedback.textContent = 'Request failed. Reload and check the release status.';
+          this.feedbackSlot.replaceChildren(
+            buildErrorAlert(
+              'Request failed. Reload and check the release status.',
+              () => void this.load(undefined, true),
+            ),
+          );
+        } finally {
+          item.disabled = disabled || offline || !!r.pending;
+          item.textContent = name;
         }
       });
       return item;
@@ -183,14 +222,14 @@ export class InfrastructurePanel {
     };
     this.releases.replaceChildren(title('Rolling updates'),
       hint('Automatic updates ' + (r.automatic ? 'on' : 'off') + ' · ' +
-        (r.checked ? 'Last check ' + new Date(r.checked).toLocaleString() : 'Awaiting first check')),
+        (r.checked ? 'Last check ' + formatTimestamp(r.checked) : 'Awaiting first check')),
       el('div', { className: 'admin-live-stats-grid' },
         buildStatCard(r.services ? 'Release' : 'Lobby', short(r.current)), buildStatCard('Candidate', short(r.candidate)),
         buildStatCard('Previous', short(r.previous))),
       ...(r.services ? [
         title('Service health'),
-        hint(offline ? 'Controller offline · Last report ' + new Date(r.heartbeat).toLocaleString() :
-          health + ' of ' + r.services.length + ' healthy · Checked ' + new Date(r.heartbeat).toLocaleTimeString()),
+        hint(offline ? 'Controller offline · Last report ' + formatTimestamp(r.heartbeat) :
+          health + ' of ' + r.services.length + ' healthy · Checked ' + formatTimestamp(r.heartbeat)),
         el('div', { className: 'admin-live-stats-grid' }, ...r.services.map(service =>
           buildStatCard((serviceNames[service.role] ?? service.role) + (service.sha ? ' · ' + short(service.sha) : ''),
             offline ? 'Unknown' : service.state, !offline && service.state === 'healthy' ? '' : 'is-danger'))),
@@ -202,8 +241,8 @@ export class InfrastructurePanel {
         control(r.automatic ? 'Pause automatic updates' : 'Enable automatic updates', r.automatic ? 'pause' : 'enable'),
         control('Check now', 'check', !!r.target),
         control('Deploy ' + short(r.candidate), 'deploy', !r.candidate || !!r.target),
-        control('Roll back to ' + short(r.previous), 'rollback', !r.previous || r.target === r.previous)),
-      this.feedback, ...r.history.slice(0, 5).map(hint));
+        control('Roll back to ' + short(r.previous), 'rollback', !r.previous || r.target === r.previous, true)),
+      this.feedbackSlot, ...r.history.slice(0, 5).map(hint));
   }
 
   private previewPorts() {
@@ -248,10 +287,13 @@ export class InfrastructurePanel {
     const controls: Array<HTMLInputElement | HTMLButtonElement | HTMLFieldSetElement> = [...this.inputs, ...this.limits, this.automatic, this.reset, this.refresh, this.save];
     if (this.ports) controls.push(this.ports.root);
     if (change || reload) controls.forEach(control => { control.disabled = true; });
+    if (change) this.save.textContent = 'Saving…';
+    else if (reload) this.refresh.textContent = 'Reloading…';
     const active = () => !this.controller.signal.aborted && seq === this.sequence;
     try {
       const data = await adminInfrastructure(this.controller.signal, change);
       if (!active()) return;
+      this.errorSlot.replaceChildren();
       const { capacity: c, system: s, settings, defaults, overrides } = data;
       if (this.ports) {
         if (!this.dirty || change || reload) {
@@ -333,10 +375,18 @@ export class InfrastructurePanel {
     } catch (error) {
       if (!active()) return;
       if (error instanceof ApiError && error.status === 401) return this.expire();
-      this.message.textContent = error instanceof ApiError ? error.message : 'Unable to refresh infrastructure. Retry shortly.';
+      this.message.textContent = '';
+      this.errorSlot.replaceChildren(
+        buildErrorAlert(
+          error instanceof ApiError ? error.message : 'Unable to refresh infrastructure. Retry shortly.',
+          () => void this.load(undefined, true),
+        ),
+      );
     } finally {
       if (active()) {
         controls.forEach(control => { control.disabled = false; });
+        this.save.textContent = 'Apply changes';
+        this.refresh.textContent = 'Reload settings';
         this.save.disabled = !this.dirty;
         this.previewPorts();
         this.timer = setTimeout(() => void this.load(), 10_000);

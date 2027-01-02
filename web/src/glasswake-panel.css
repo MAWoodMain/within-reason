@@ -20,7 +20,7 @@
   margin: 0.25rem 0 0;
   line-height: 1.45;
   font-size: 0.82rem;
-  color: #becddd;
+  color: var(--text-muted);
 }
 
 .gw-settings-header {

@@ -2,30 +2,73 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Within Reason Desktop</title>
   <link rel="stylesheet" href="home.css">
   <script defer src="home.js"></script>
 </head>
 <body>
+  <div id="desktopChrome" role="region" aria-label="Desktop navigation bar">
+    <div class="chrome-brand">
+      <img src="icon.png" alt="" width="20" height="20">
+      <div class="chrome-toggle" role="group" aria-label="Switch view">
+        <button id="chromeHome" type="button" aria-pressed="true">Desktop Home</button>
+        <button id="chromeLobby" type="button" aria-pressed="false">Online Lobby</button>
+      </div>
+    </div>
+    <span id="chromeServer" class="chrome-server" dir="ltr">Offline</span>
+    <span class="chrome-spacer" aria-hidden="true"></span>
+    <div class="chrome-actions">
+      <button id="chromeUpdate" type="button" class="chrome-update" hidden></button>
+      <button id="settings" type="button" class="chrome-settings">⚙ Settings</button>
+    </div>
+  </div>
   <main>
-    <header><img src="icon.png" alt="" width="52" height="52"><h1>Within Reason</h1><span id="version">Desktop beta</span></header>
-    <nav aria-label="Desktop">
-      <button data-page="playPage" aria-current="page">Play</button>
-      <button data-page="lanPage">LAN duel</button>
-      <button data-page="replayPage">Replays</button>
-      <button id="settings">Installation &amp; settings</button>
+    <header><img src="icon.png" alt="" width="48" height="48"><h1>Within Reason</h1><span id="version">Desktop beta</span></header>
+    <nav class="tabs" role="tablist" aria-label="Desktop sections">
+      <button id="tab-playPage" type="button" role="tab" aria-selected="true" aria-controls="playPage" data-page="playPage" tabindex="0">Play</button>
+      <button id="tab-lanPage" type="button" role="tab" aria-selected="false" aria-controls="lanPage" data-page="lanPage" tabindex="-1">LAN Duel</button>
+      <button id="tab-replayPage" type="button" role="tab" aria-selected="false" aria-controls="replayPage" data-page="replayPage" tabindex="-1">Replays</button>
     </nav>
+    <aside id="reconnectBanner" role="status" hidden>
+      <span id="reconnectText">Reconnecting to <code id="reconnectHost" dir="ltr"></code> in the background…</span>
+      <button id="stayOffline" type="button">Stay Offline</button>
+    </aside>
     <aside id="recommend" hidden>
       <div><strong>Recommended for advanced features</strong>
         <div id="engineHint">Keep a separate Within Reason engine so BAR updates won’t change your setup.</div>
       </div>
-      <button id="engineSetup">Engine setup</button>
+      <div class="recommend-actions">
+        <button id="engineSetup" type="button">Engine setup</button>
+        <button id="dismissRecommend" type="button" class="icon-btn" aria-label="Dismiss engine recommendation">×</button>
+      </div>
     </aside>
-    <div id="notice" role="status" hidden></div>
-    <div id="progress" role="status" hidden><span id="activity"></span><button id="cancel">Cancel</button></div>
-    <section id="playPage" class="modes">
+    <div id="notice" class="notice notice-error" role="alert" hidden>
+      <span id="noticeText"></span>
+      <button id="noticeDismiss" type="button" class="icon-btn" aria-label="Dismiss error">×</button>
+    </div>
+    <div id="statusNotice" class="notice notice-info" role="status" hidden>
+      <span id="statusNoticeText"></span>
+      <button id="statusNoticeDismiss" type="button" class="icon-btn" aria-label="Dismiss status message">×</button>
+    </div>
+    <div id="progress" hidden>
+      <div class="progress-header">
+        <div class="progress-meta">
+          <span id="stepLabel"></span>
+          <span id="activity"></span>
+        </div>
+        <div class="progress-actions">
+          <button id="retryInstall" type="button" class="primary" hidden>Retry</button>
+          <button id="cancel" type="button">Cancel</button>
+          <button id="dismissInstall" type="button" class="icon-btn" aria-label="Dismiss installation status" hidden>×</button>
+        </div>
+      </div>
+      <progress id="installBar" max="100" value="0"></progress>
+    </div>
+    <div id="progressAnnounce" class="sr-only" role="status" aria-live="polite"></div>
+
+    <section id="playPage" class="modes" role="tabpanel" aria-labelledby="tab-playPage">
       <article id="online">
         <small>Online</small>
         <h2>Multiplayer</h2>
@@ -41,12 +84,12 @@
             <label for="origin">Server address</label>
             <input id="origin" type="url" placeholder="https://play.example.com" required maxlength="2048" autocomplete="off" spellcheck="false" aria-describedby="serverHint addressHint">
             <p id="addressHint" class="detail">Enter the HTTPS address without a room or invite path.</p>
-            <button id="connect">Connect to this server</button>
+            <button id="connect" type="submit">Connect to this server</button>
           </form>
           <button id="restoreServer" type="button" hidden></button>
         </details>
       </article>
-      <form id="solo">
+      <form id="solo" class="card">
         <small>Offline</small>
         <h2>Single player</h2>
         <div id="choices" hidden>
@@ -61,35 +104,39 @@
           <p id="tdHint" class="detail" hidden></p>
         </div>
         <p id="library" class="detail" role="status">Looking for installed maps…</p>
-        <button type="button" id="setup" hidden>Set up the game</button>
-        <button id="play" disabled>Start skirmish</button>
+        <button type="button" id="setup" class="primary" hidden>Set up the game</button>
+        <button id="play" type="submit" class="primary" disabled>Start skirmish</button>
       </form>
     </section>
-    <section id="lanPage" class="modes" hidden>
-      <article>
-        <small>Local network</small><h2>Host a duel</h2>
-        <p>Choose a private network and share the invite with one friend. Start hosting before they join.</p>
-        <label for="address">Your LAN address</label><select id="address"></select>
-        <label for="lanMap">Map</label><select id="lanMap"></select>
-        <label for="lanSide">Your faction</label><select id="lanSide"><option>Armada</option><option>Cortex</option></select>
-        <button id="create">Create invite</button>
-        <div id="share" hidden>
-          <label for="code">Private invite</label>
-          <input id="code" readonly>
-          <div class="pair"><button id="copy">Copy invite</button><button id="host" class="primary">Start hosting</button></div>
-        </div>
-      </article>
-      <article>
-        <small>Player two</small><h2>Join a duel</h2>
-        <p>Connect to the same local network and use the same game version and map as the host.</p>
-        <label for="guestCode">Invite from host</label>
-        <input id="guestCode" maxlength="4100" autocomplete="off" spellcheck="false" placeholder="WR1-…">
-        <button id="join">Join match</button>
-        <p class="detail">Use a trusted network. Games use UDP port 28452. Allow private network access if prompted. You can return to Desktop when the match ends.</p>
-        <p id="lanStatus" role="status"></p>
-      </article>
+
+    <section id="lanPage" role="tabpanel" aria-labelledby="tab-lanPage" hidden>
+      <p id="lanStatus" class="lan-status" role="status"></p>
+      <div class="modes">
+        <article>
+          <small>Local network</small><h2>Host a duel</h2>
+          <p>Choose a private network and share the invite with one friend. Start hosting before they join.</p>
+          <label for="address">Your LAN address</label><select id="address"></select>
+          <label for="lanMap">Map</label><select id="lanMap"></select>
+          <label for="lanSide">Your faction</label><select id="lanSide"><option>Armada</option><option>Cortex</option></select>
+          <button id="create" type="button">Create invite</button>
+          <div id="share" hidden>
+            <label for="code">Private invite</label>
+            <input id="code" readonly>
+            <div class="pair"><button id="copy" type="button">Copy invite</button><button id="host" type="button" class="primary">Start hosting</button></div>
+          </div>
+        </article>
+        <form id="lanJoinForm" class="card">
+          <small>Player two</small><h2>Join a duel</h2>
+          <p>Connect to the same local network and use the same game version and map as the host.</p>
+          <label for="guestCode">Invite from host</label>
+          <input id="guestCode" maxlength="4100" autocomplete="off" spellcheck="false" placeholder="WR1-…">
+          <p class="detail">Use a trusted network. Games use UDP port 28452. Allow private network access if prompted. You can return to Desktop when the match ends.</p>
+          <button id="join" type="submit" class="primary">Join match</button>
+        </form>
+      </div>
     </section>
-    <section id="replayPage" hidden>
+
+    <section id="replayPage" role="tabpanel" aria-labelledby="tab-replayPage" hidden>
       <article>
         <small>Local library</small><h2>Replays</h2>
         <p>Watch recordings from Desktop and your selected BAR installation. Playback requires compatible game content.</p>
@@ -97,8 +144,10 @@
         <div id="replays"></div>
       </article>
     </section>
-    <footer><div><strong id="summary">Game library</strong><button id="refresh">Rescan</button></div>
-      <span>Return from the lobby with <kbd>Ctrl + Shift + H</kbd></span>
+
+    <footer>
+      <div><strong id="summary">Game library</strong><button id="refresh" type="button">Rescan</button></div>
+      <span>Return from the lobby anytime via the top bar or <kbd>Ctrl + Shift + H</kbd></span>
     </footer>
   </main>
 </body>

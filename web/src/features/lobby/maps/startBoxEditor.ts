@@ -16,6 +16,7 @@ export type StartBoxDrag =
 interface EditorCallbacks {
   dimensions(): { w: number; h: number };
   onShift(): void;
+  getMode?: () => 'rect' | 'lasso';
   preview(drag: StartBoxDrag | null): void;
   commit(drag: StartBoxDrag): void;
 }
@@ -45,8 +46,8 @@ export function attachStartBoxEditor(canvas: HTMLCanvasElement, callbacks: Edito
     const point = position(event);
     if (!point) return;
     canvas.setPointerCapture(event.pointerId);
-    if (event.shiftKey) {
-      callbacks.onShift();
+    if (event.shiftKey || callbacks.getMode?.() === 'lasso') {
+      if (event.shiftKey) callbacks.onShift();
       drag = { kind: 'lasso', points: [point] };
     } else {
       drag = { kind: 'rect', start: point, end: point };

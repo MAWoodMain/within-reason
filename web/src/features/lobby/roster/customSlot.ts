@@ -101,6 +101,7 @@ export function renderCustomSlotCard(
         ? 'Click to cycle team color'
         : 'Team color',
       'aria-label': `Change color for ${displayName}`,
+      'data-focus-key': `slot-swatch-${slot.playerNum}`,
       ...(canEditAppearance ? {} : { disabled: '' }),
     },
   });
@@ -352,6 +353,7 @@ export function renderCustomSlotCard(
         attrs: {
           type: 'button',
           'aria-label': `Move ${displayName} to previous team`,
+          'data-focus-key': `slot-move-prev-${slot.playerNum}`,
           title:
             currentAlly > 0
               ? prevTargetFull
@@ -375,6 +377,7 @@ export function renderCustomSlotCard(
         attrs: {
           type: 'button',
           'aria-label': `Move ${displayName} to next team`,
+          'data-focus-key': `slot-move-next-${slot.playerNum}`,
           title:
             currentAlly < allyTeamCount - 1
               ? nextTargetFull
@@ -428,18 +431,9 @@ export function renderCustomSlotCard(
       hostActions.append(makeEditAccessButton(props, member));
     }
     if (!activeMatch) {
-      const kickBtn = el('button', {
-        className: 'btn btn-ghost btn-xs slot-kick-btn',
-        text: 'Kick',
-        attrs: {
-          type: 'button',
-          'aria-label': `Kick ${displayName}`,
-        },
-      });
-      kickBtn.addEventListener('click', () => {
-        props.onKickMember?.(slot.claimedByMemberId!);
-      });
-      hostActions.append(kickBtn);
+      hostActions.append(
+        popovers.renderKickControl(slot.claimedByMemberId, displayName),
+      );
     }
   }
 

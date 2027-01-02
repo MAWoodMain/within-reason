@@ -87,12 +87,14 @@ function list(data: MatchHistory, mode: string, page: number, query: string) {
       el('div', {}, bar ? 'BAR · ' + (m.pool ?? (m.bots ? 'With bots' : 'Teams')) : modeName(m),
         el('small', { text: (bar ? '' : 'Within Reason · ') + count(m) })),
       el('span', { text: m.wave != null ? 'Wave ' + m.wave : m.blue != null && m.red != null ? m.blue + ' – ' + m.red : '' }),
-      el('time', { text: clock(m.seconds) }), el('b', { text: '›' }));
+      el('time', { text: clock(m.seconds) }),
+      el('b', { text: bar ? '↗' : '›', attrs: { 'aria-hidden': 'true' } }));
+    if (bar) row.append(el('span', { className: 'visually-hidden', text: 'Opens external BAR replay in a new tab' }));
     return row;
   });
   return el('div', {}, el('h1', { text: 'Match history' }),
     data.bar && profile(data.bar), (data.bar || source !== 'all') && sources, source !== 'bar' && tabs,
-    stats([['Played', data.played], ['Victories', data.wins], ['Defeats', data.losses],
+    data.total > 0 && stats([['Played', data.played], ['Victories', data.wins], ['Defeats', data.losses],
       ['Watched', data.total - data.played], ['Time played', clock(data.seconds)], ['Win rate', rate(data.wins, data.wins + data.losses)]]),
     data.played > 0 && el('p', { className: 'history-trend', text: [
       data.favourite && 'Most played · ' + data.favourite,
@@ -101,7 +103,7 @@ function list(data: MatchHistory, mode: string, page: number, query: string) {
     ].filter(Boolean).join('   |   ') }),
     el('h2', { text: data.total === 1 ? '1 match' : data.total.toLocaleString() + ' matches' }),
     ...rows, !rows.length && el('p', { text: source === 'bar' ? 'No public BAR matches to show.' : 'No matches here yet. Games you join while signed in appear after they end. An admin can help verify and link older games.' }),
-    el('nav', { className: 'history-pages' }, page > 0 && link('← Newer', url(page - 1)),
+    el('nav', { className: 'history-pages', attrs: { 'aria-label': 'Match history pages' } }, page > 0 && link('← Newer', url(page - 1)),
       data.total > data.pageSize && 'Page ' + (page + 1) + ' of ' + Math.ceil(data.total / data.pageSize),
       (page + 1) * data.pageSize < data.total && link('Older →', url(page + 1))));
 }
@@ -206,17 +208,32 @@ function summary(m: MatchSummary) {
   const visuals = document.createDocumentFragment();
   if (m.waves.length) {
     const series = el('div', { className: 'history-series' });
+    const readout = el('p', {
+      className: 'history-series-readout',
+      text: 'Select, hover, or focus a wave bar to inspect.',
+      attrs: { role: 'status' },
+    });
     const lives = m.waves.some(w => w.lives != null);
     const max = Math.max(1, ...m.waves.map(w => (lives ? w.lives : w.enemies) ?? 0));
+    let selectedBar: HTMLButtonElement | undefined;
     for (const w of m.waves) {
       const n = lives ? w.lives : w.enemies;
-      const title = ['Wave ' + w.wave, lives && value(w.lives) + ' lives', value(w.enemies) + ' enemies'].filter(Boolean).join(' · ');
-      const bar = el('div', { attrs: { title } });
+      const detail = ['Wave ' + w.wave, lives && value(w.lives) + ' lives', value(w.enemies) + ' enemies'].filter(Boolean).join(' · ');
+      const bar = el('button', { attrs: { type: 'button', title: detail, 'aria-label': detail } });
       bar.style.height = Math.max(0, (n ?? 0) / max * 100) + '%';
+      const inspect = () => {
+        selectedBar?.classList.remove('is-selected');
+        selectedBar = bar;
+        bar.classList.add('is-selected');
+        readout.textContent = detail;
+      };
+      bar.addEventListener('mouseenter', inspect);
+      bar.addEventListener('focus', inspect);
+      bar.addEventListener('click', inspect);
       series.append(bar);
     }
     visuals.append(el('section', { className: 'history-chart' },
-      el('h2', { text: lives ? 'Lives after each wave' : 'Enemies per wave' }), series,
+      el('h2', { text: lives ? 'Lives after each wave' : 'Enemies per wave' }), series, readout,
       el('footer', {}, 'Wave ' + m.waves[0].wave, el('span', { text: 'Peak ' + max }), 'Wave ' + m.waves.at(-1)!.wave)));
   }
   for (const plot of plots) if (plot) charts.append(plot);
@@ -242,29 +259,53 @@ function summary(m: MatchSummary) {
         : table('Waves', ['Wave','Enemies','Lives left'], m.waves.map(w => [w.wave,w.enemies,w.lives]))));
 }
 
+let historySequence = 0;
+let historyAbort: AbortController | undefined;
+
 export async function renderHistory(host: HTMLElement, hash: string) {
+  const sequence = ++historySequence;
+  historyAbort?.abort();
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+  historyAbort = controller;
+
   const [path, raw = ''] = hash.split('?');
   const id = path.slice('#history/'.length);
   const params = new URLSearchParams(raw);
   const mode = params.get('mode') ?? '';
-  const page = Number(params.get('page') ?? 0);
+  const page = Math.max(0, Math.floor(Number(params.get('page') ?? 0) || 0));
   const source = params.get('source');
   const query = '?' + new URLSearchParams({ mode, page: String(page), ...(source && {source}) });
-  const body = el('div', { text: 'Loading match history…', attrs: { 'aria-live': 'polite' } });
-  host.replaceChildren(id ? link('← Match history', '#history' + query) : link('← Lobby browser', '/'), body);
-  window.scrollTo(0, 0);
+  const status = el('p', { className: 'history-status', text: 'Loading match history…', attrs: { role: 'status' } });
+  const body = el('div');
+  host.replaceChildren(id ? link('← Match history', '#history' + query) : link('← Lobby browser', '/'), status, body);
+  window.scrollTo?.(0, 0);
   try {
-    const response = await fetch('/api/history' + (id ? '/' + encodeURIComponent(decodeURIComponent(id)) : query));
+    const url = '/api/history' + (id ? '/' + encodeURIComponent(decodeURIComponent(id)) : query);
+    const response = await fetch(url, controller ? { signal: controller.signal } : undefined);
+    if (sequence !== historySequence) return;
     if (response.status === 404) {
-      body.textContent = 'This match is unavailable for your account.';
+      status.textContent = 'This match is unavailable for your account.';
       return;
     }
     if (!response.ok) throw new Error();
     const data = await response.json();
-    body.replaceChildren(id ? summary(data) : list(data, mode, page, query));
+    if (sequence !== historySequence) return;
+    if (id) {
+      status.textContent = 'Showing match summary for ' + data.map + '.';
+      status.className = 'visually-hidden';
+      body.replaceChildren(summary(data));
+    } else {
+      const historyData = data as MatchHistory;
+      status.textContent = historyData.total === 0
+        ? 'No matches found.'
+        : 'Showing ' + historyData.matches.length + ' of ' + historyData.total.toLocaleString() + (historyData.total === 1 ? ' match' : ' matches');
+      body.replaceChildren(list(historyData, mode, page, query));
+    }
   } catch {
-    const retry = el('button', { className: 'btn btn-secondary', text: 'Retry' });
-    retry.onclick = () => window.location.reload();
-    body.replaceChildren(el('p', { text: 'Could not load match history. Check your connection or sign in again.' }), retry);
+    if (sequence !== historySequence) return;
+    status.textContent = 'Could not load match history. Check your connection or sign in again.';
+    const retry = el('button', { className: 'btn btn-secondary', text: 'Retry', attrs: { type: 'button' } });
+    retry.onclick = () => void renderHistory(host, hash);
+    body.replaceChildren(retry);
   }
 }

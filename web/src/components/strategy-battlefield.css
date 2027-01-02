@@ -16,10 +16,14 @@
 .bf-head { margin-bottom: .8rem; }
 .bf-layers label { display: inline-flex; align-items: center; font-size: .82rem; gap: .35rem; cursor: pointer; }
 .bf-layers input { margin: 0; }
-.bf-time { margin-top: .65rem; }
-.bf-time input { min-width: 0; flex: 1; cursor: pointer; }
-.bf-time output { font: .8rem var(--font-mono); white-space: nowrap; }
-.bf-time .btn { min-width: 5rem; }
+.bf-time { margin-top: .65rem; flex-wrap: wrap; }
+.bf-time input { min-width: 6rem; flex: 1; cursor: pointer; }
+.bf-time .bf-readout { font: .8rem var(--font-mono); white-space: nowrap; }
+.bf-time .btn { min-width: 2.5rem; }
+.bf-time .bf-play-btn { min-width: 5rem; }
+.bf-inspect { margin: .5rem 0 0; font: 500 .8rem var(--font-mono); color: var(--text); }
+.bf-sectors { margin: .25rem 0 0; font-size: .78rem; color: var(--text-muted); }
+.bf-board svg [data-inspect] { cursor: pointer; }
 .bf-rail { display: flex; flex-direction: column; gap: .8rem; }
 .bf-side { border-top: 2px solid; padding: .7rem; background: var(--bg-card); }
 .bf-side strong { font: 700 1.12rem var(--font-display); letter-spacing: .04em; }
@@ -47,5 +51,8 @@
 @media (max-width: 450px) {
   .sl-game { padding: .65rem; }
   .bf-time { gap: .35rem; }
-  .bf-time output { font-size: .71rem; }
+  .bf-time .bf-readout { font-size: .71rem; }
+}
+@media (forced-colors: active) {
+  .bf-side { border: 1px solid CanvasText; border-top: 3px solid Highlight; }
 }

@@ -90,18 +90,24 @@ export function renderUnseatedMembersBlock(view: RosterView): HTMLElement | null
       const controls = el('div', { className: 'slot-controls' });
       controls.append(makeEditAccessButton(props, member));
       if (!activeMatch && props.onKickMember) {
-        const kickBtn = el('button', {
-          className: 'btn btn-ghost btn-xs slot-kick-btn',
-          text: 'Kick',
-          attrs: {
-            type: 'button',
-            'aria-label': `Kick ${member.displayName}`,
-          },
-        });
-        kickBtn.addEventListener('click', () => {
-          props.onKickMember?.(member.memberId);
-        });
-        controls.append(kickBtn);
+        if (view.popovers) {
+          controls.append(
+            view.popovers.renderKickControl(member.memberId, member.displayName),
+          );
+        } else {
+          const kickBtn = el('button', {
+            className: 'btn btn-ghost btn-xs slot-kick-btn',
+            text: 'Kick',
+            attrs: {
+              type: 'button',
+              'aria-label': `Kick ${member.displayName}`,
+            },
+          });
+          kickBtn.addEventListener('click', () => {
+            props.onKickMember?.(member.memberId);
+          });
+          controls.append(kickBtn);
+        }
       }
       card.append(controls);
     }
@@ -202,18 +208,29 @@ export function renderSpectators(view: RosterView): HTMLElement {
           specControls.append(makeEditAccessButton(props, member));
         }
         if (!activeMatch) {
-          const kickBtn = el('button', {
-            className: 'btn btn-ghost btn-xs slot-kick-btn',
-            text: 'Kick',
-            attrs: {
-              type: 'button',
-              'aria-label': `Kick ${slot.claimedByName ?? member?.displayName ?? slot.originalName}`,
-            },
-          });
-          kickBtn.addEventListener('click', () => {
-            props.onKickMember?.(slot.claimedByMemberId!);
-          });
-          specControls.append(kickBtn);
+          const kickDisplayName =
+            slot.claimedByName ?? member?.displayName ?? slot.originalName;
+          if (view.popovers) {
+            specControls.append(
+              view.popovers.renderKickControl(
+                slot.claimedByMemberId,
+                kickDisplayName,
+              ),
+            );
+          } else {
+            const kickBtn = el('button', {
+              className: 'btn btn-ghost btn-xs slot-kick-btn',
+              text: 'Kick',
+              attrs: {
+                type: 'button',
+                'aria-label': `Kick ${kickDisplayName}`,
+              },
+            });
+            kickBtn.addEventListener('click', () => {
+              props.onKickMember?.(slot.claimedByMemberId!);
+            });
+            specControls.append(kickBtn);
+          }
         }
         if (specControls.children.length > 0) {
           card.append(specControls);

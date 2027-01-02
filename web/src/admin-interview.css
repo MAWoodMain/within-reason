@@ -473,6 +473,35 @@
   background: rgba(242, 169, 0, 0.12);
 }
 
+.admin-match-select-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.admin-match-select-btn:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.admin-match-select-btn[aria-current='true'] {
+  color: var(--accent);
+}
+
+.admin-empty-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
 .admin-cell-main {
   color: var(--text);
 }
@@ -620,8 +649,42 @@
 }
 
 .admin-timeline-pill.is-active {
-  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--bg-panel);
   z-index: 2;
+}
+
+.admin-report-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-kv-list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.18rem 0.65rem;
+  margin: 0;
+  font-size: 0.78rem;
+}
+
+.admin-kv-item {
+  display: contents;
+}
+
+.admin-kv-list dt {
+  color: var(--text-muted);
+}
+
+.admin-kv-list dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .admin-timeline-labels {
@@ -782,6 +845,21 @@
   gap: 0.65rem;
 }
 
+.admin-live-stats-grid--six {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+@media (max-width: 1180px) {
+  .admin-live-stats-grid--six {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.admin-live-actions-cell {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
 .admin-live-table {
   width: 100%;
   border-collapse: collapse;
@@ -887,8 +965,28 @@
 
 .metrics-modified {
   color: #f7c474;
-  cursor: help;
   font-size: 0.8rem;
+  margin-top: 0.2rem;
+}
+
+.metrics-modified summary {
+  cursor: pointer;
+}
+
+.metrics-modified-list {
+  margin: 0.25rem 0 0;
+  padding-inline-start: 1.1rem;
+  color: var(--text-muted);
+}
+
+.admin-metrics-results {
+  display: grid;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.admin-metrics-summary:empty {
+  display: none;
 }
 
 .metrics-campaign {

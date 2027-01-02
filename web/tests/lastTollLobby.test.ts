@@ -184,6 +184,7 @@ describe('Last Toll campaign', () => {
     state.lastCompletedMatch.outcomeSummary = 'Victory';
     const select = render(3, 1);
     expect(collectAllText(root)).toContain('This group can play through mission 1');
+    expect(collectAllText(select)).toContain(`04 · ${LAST_TOLL_TITLES[3]} (Locked for this group)`);
     expect(next()).toBeUndefined();
     select.value = '2';
     select.dispatch('change');

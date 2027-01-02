@@ -39,6 +39,8 @@ import {
   sortModOptionSections,
 } from '../customLobbyLogic.js';
 import { clearChildren, el } from '../dom.js';
+import { captureFocus, restoreFocus } from '../features/lobby/focusGuard.js';
+import { wireTablistKeyboard } from '../features/lobby/tablist.js';
 import { isMatchStatusActive } from '../rosterLogic.js';
 import { renderSiegeOptions } from './SiegeOptions.js';
 import { rtdSettings } from './ReverseTdPanel.js';
@@ -76,12 +78,18 @@ export class ModOptionsPanel {
   private readonly moba: MobaSettings;
 
   private panelOpen = true;
+  private panelOpenExplicit = false;
   private activeSectionKey = '';
   private searchQuery = '';
   private modifiedOnly = false;
   private showHidden = false;
 
   private draftTweakKeys: Array<{ key: string; lua: string }> = [];
+  private unsavedTweakDrafts = new Map<string, string>();
+  private confirmingResetAll = false;
+  private resetAllTimer: ReturnType<typeof setTimeout> | null = null;
+  private catalogViewportEl: HTMLElement | null = null;
+  private catalogTabsEl: HTMLElement | null = null;
   private debounceTimers = new Map<string, number>();
   private latestState: RoomState | null = null;
   private latestCanEdit = false;
@@ -151,9 +159,20 @@ export class ModOptionsPanel {
 
   destroy(): void {
     this.latestState = null;
+    this.clearResetAllConfirm();
     this.units.destroy();
     this.presets.destroy();
+    this.td.destroy();
+    this.moba.destroy();
     this.cancelScheduledOptions();
+  }
+
+  private clearResetAllConfirm(): void {
+    this.confirmingResetAll = false;
+    if (this.resetAllTimer !== null) {
+      clearTimeout(this.resetAllTimer);
+      this.resetAllTimer = null;
+    }
   }
 
   private cancelScheduledOptions(): void {
@@ -200,15 +219,25 @@ export class ModOptionsPanel {
     this.latestCanEdit = canEdit;
     this.latestIsHost = isHost;
 
+    const focusSnap = captureFocus(this.root);
     const focusedId = document.activeElement?.id;
-    const restoreFactionFocus = () => {
-      if (focusedId?.startsWith('extra-faction-')) {
+    const restoreFocusedControl = () => {
+      if (restoreFocus(this.root, focusSnap)) return;
+      if (
+        focusedId &&
+        (focusedId.startsWith('extra-faction-') ||
+          focusedId === 'gw_difficulty' ||
+          focusedId === 'gw_waves' ||
+          focusedId.startsWith('rtd_') ||
+          focusedId === 'lt_mission' ||
+          focusedId.startsWith('scav-'))
+      ) {
         document.getElementById(focusedId)?.focus({ preventScroll: true });
       }
     };
     if (isSiegeRoom(state)) {
       this.renderSiegePanel(state, canEdit);
-      restoreFactionFocus();
+      restoreFocusedControl();
       return;
     }
     this.siegePanelKey = '';
@@ -236,13 +265,16 @@ export class ModOptionsPanel {
         className: 'panel modoptions-panel rtd-lobby',
         attrs: { 'aria-labelledby': 'modoptions-heading' },
       },
-        el('h2', { className: 'panel-title', text: 'Assault settings', attrs: { id: 'modoptions-heading' } }),
+        el('div', { className: 'modoptions-summary-left' },
+          el('h2', { className: 'panel-title', text: 'Assault settings', attrs: { id: 'modoptions-heading' } }),
+          !canEdit
+            ? el('span', { className: 'meta-chip view-only-badge', text: 'View only · Host controls rules' })
+            : null,
+        ),
         rtdSettings(state.customLobby.modOptions, locked,
           (key, value) => this.scheduleOptionUpdate(key, value, 0)),
       ));
-      if (focusedId?.startsWith('rtd_')) {
-        document.getElementById(focusedId)?.focus({ preventScroll: true });
-      }
+      restoreFocusedControl();
       return;
     }
 
@@ -257,7 +289,7 @@ export class ModOptionsPanel {
         state.campaignCompleted,
         state.customLobby.campaignUnlocked,
       ));
-      if (focusedId === 'lt_mission') document.getElementById(focusedId)?.focus({ preventScroll: true });
+      restoreFocusedControl();
       return;
     }
 
@@ -275,18 +307,37 @@ export class ModOptionsPanel {
         locked,
         (key, value) => this.scheduleOptionUpdate(key, value, 0),
       );
+      if (!canEdit) {
+        panel.append(
+          el('span', {
+            className: 'meta-chip view-only-badge',
+            text: 'View only · Host controls rules',
+          }),
+        );
+      }
       this.units.appendExtraFactions(panel, state.customLobby, locked);
       this.root.replaceChildren(panel);
-      restoreFactionFocus();
+      restoreFocusedControl();
       return;
     }
 
     const custom = state.customLobby;
     const locked = !canEdit || isMatchStatusActive(state.matchStatus);
+    if (locked) {
+      this.clearResetAllConfirm();
+    }
     if (custom.gameMode === 'scav') {
       const panel = this.scavConfigurator.render(custom.modOptions, locked, (updates) => {
         this.props.onSetModOptions({ updates, presetName: null });
       });
+      if (!canEdit) {
+        panel.append(
+          el('span', {
+            className: 'meta-chip view-only-badge',
+            text: 'View only · Host controls rules',
+          }),
+        );
+      }
       const available = this.units.getAllCustomUnits();
       this.units.appendExtraFactions(panel, custom, locked, available);
       const units = available.filter(u => !factionCommanders.has(u.id));
@@ -295,17 +346,19 @@ export class ModOptionsPanel {
       }
       panel.append(this.renderTierStartBar(custom, locked, canEdit));
       this.root.replaceChildren(panel);
-      restoreFactionFocus();
-      // The server echoes settings after each change, including keyboard slider steps.
-      if (focusedId?.startsWith('scav-')) {
-        document.getElementById(focusedId)?.focus({ preventScroll: true });
-      }
+      restoreFocusedControl();
       this.units.renderCustomUnitsModal();
       return;
     }
 
     const options = this.catalog?.options ?? [];
     const modifiedCount = countModifiedModOptions(options, custom.modOptions);
+    if (modifiedCount === 0) {
+      this.clearResetAllConfirm();
+    }
+    const effectiveOpen = this.panelOpenExplicit
+      ? this.panelOpen
+      : canEdit || modifiedCount > 0;
     const prevScrollTop =
       typeof this.root.querySelector === 'function'
         ? (this.root.querySelector<HTMLElement>('.modopt-scroll-viewport')
@@ -313,18 +366,28 @@ export class ModOptionsPanel {
         : 0;
 
     clearChildren(this.root);
+    this.catalogViewportEl = null;
+    this.catalogTabsEl = null;
 
     const panel = el('section', {
       className: 'panel modoptions-panel',
       attrs: { 'aria-labelledby': 'modoptions-heading' },
     });
 
+    const toggleLabel = el('span', {
+      className: 'field-hint modoptions-toggle-label',
+      text: effectiveOpen ? 'Collapse' : 'Expand',
+    });
+
     const details = el('details', {
       className: 'modoptions-details',
-      attrs: this.panelOpen ? { open: '' } : undefined,
+      attrs: effectiveOpen ? { open: '' } : undefined,
     });
+    details.open = effectiveOpen;
     details.addEventListener('toggle', () => {
       this.panelOpen = details.open;
+      this.panelOpenExplicit = true;
+      toggleLabel.textContent = details.open ? 'Collapse' : 'Expand';
     });
 
     const summary = el('summary', { className: 'modoptions-summary' },
@@ -338,6 +401,12 @@ export class ModOptionsPanel {
           className: `meta-chip modopt-summary-count ${modifiedCount > 0 ? 'chip-preset is-modified' : 'is-subtle'}`,
           text: `${modifiedCount} Modified`,
         }),
+        !canEdit
+          ? el('span', {
+              className: 'meta-chip view-only-badge',
+              text: 'View only · Host controls rules',
+            })
+          : null,
         custom.presetName
           ? el('span', {
               className: 'meta-chip modopt-summary-preset',
@@ -345,10 +414,7 @@ export class ModOptionsPanel {
             })
           : null,
       ),
-      el('span', {
-        className: 'field-hint',
-        text: this.panelOpen ? 'Collapse' : 'Expand',
-      }),
+      toggleLabel,
     );
 
     const body = el('div', { className: 'modoptions-body' });
@@ -399,7 +465,7 @@ export class ModOptionsPanel {
     details.append(summary, body);
     panel.append(details);
     this.root.append(panel);
-    restoreFactionFocus();
+    restoreFocusedControl();
 
     if (prevScrollTop > 0 && typeof this.root.querySelector === 'function') {
       const viewport = this.root.querySelector<HTMLElement>(
@@ -717,6 +783,7 @@ export class ModOptionsPanel {
     const searchInput = el('input', {
       className: 'input input-sm modoptions-search',
       attrs: {
+        id: 'modoptions-search-input',
         type: 'search',
         placeholder: 'Search all ModOptions (name, key, description)…',
         'aria-label': 'Search ModOptions',
@@ -725,25 +792,31 @@ export class ModOptionsPanel {
     searchInput.value = this.searchQuery;
     searchInput.addEventListener('input', () => {
       this.searchQuery = searchInput.value;
-      const cursor = searchInput.selectionStart;
+      if (this.catalogViewportEl && this.latestState?.customLobby) {
+        const currentLocked =
+          !this.latestCanEdit ||
+          isMatchStatusActive(this.latestState.matchStatus);
+        this.renderCatalogViewportContent(
+          this.catalogViewportEl,
+          this.latestState.customLobby,
+          currentLocked,
+        );
+        this.syncTabActiveState();
+        return;
+      }
       if (this.latestState) {
         this.render(this.latestState, this.latestCanEdit);
-        const restored = this.root.querySelector<HTMLInputElement>(
-          '.modoptions-search',
-        );
-        if (restored) {
-          restored.focus();
-          if (cursor !== null) {
-            restored.setSelectionRange(cursor, cursor);
-          }
-        }
       }
     });
 
     const modifiedPill = el('button', {
       className: `preview-filter-chip ${this.modifiedOnly ? 'is-active' : ''}`,
       text: `Modified Only (${modifiedCount})`,
-      attrs: { type: 'button', 'aria-pressed': String(this.modifiedOnly) },
+      attrs: {
+        type: 'button',
+        'aria-pressed': String(this.modifiedOnly),
+        'data-focus-key': 'modopt-filter-modified',
+      },
     });
     modifiedPill.addEventListener('click', () => {
       this.modifiedOnly = !this.modifiedOnly;
@@ -753,7 +826,11 @@ export class ModOptionsPanel {
     const hiddenPill = el('button', {
       className: `preview-filter-chip ${this.showHidden ? 'is-active' : ''}`,
       text: 'Show Hidden',
-      attrs: { type: 'button', 'aria-pressed': String(this.showHidden) },
+      attrs: {
+        type: 'button',
+        'aria-pressed': String(this.showHidden),
+        'data-focus-key': 'modopt-filter-hidden',
+      },
     });
     hiddenPill.addEventListener('click', () => {
       this.showHidden = !this.showHidden;
@@ -763,102 +840,111 @@ export class ModOptionsPanel {
     bar.append(searchInput, modifiedPill, hiddenPill);
 
     if (!locked) {
-      const resetAllBtn = el('button', {
-        className: 'btn btn-ghost btn-xs',
-        text: 'Reset All',
-        attrs: {
-          type: 'button',
-          ...(modifiedCount === 0 ? { disabled: '' } : {}),
-        },
-      });
-      resetAllBtn.addEventListener('click', () => {
-        this.props.onSetModOptions({
-          updates: {},
-          replaceAll: true,
-          presetName: null,
+      if (this.confirmingResetAll && modifiedCount > 0) {
+        const confirmResetBtn = el('button', {
+          className: 'btn btn-danger btn-xs modopt-reset-all-confirm-btn',
+          text: 'Confirm reset?',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'modopt-reset-all-confirm',
+          },
         });
-      });
-      bar.append(resetAllBtn);
+        confirmResetBtn.addEventListener('click', () => {
+          this.clearResetAllConfirm();
+          this.props.onSetModOptions({
+            updates: {},
+            replaceAll: true,
+            presetName: null,
+          });
+        });
+        const cancelResetBtn = el('button', {
+          className: 'btn btn-ghost btn-xs modopt-reset-all-cancel-btn',
+          text: 'Cancel',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'modopt-reset-all-cancel',
+          },
+        });
+        cancelResetBtn.addEventListener('click', () => {
+          this.clearResetAllConfirm();
+          if (this.latestState) this.render(this.latestState, this.latestCanEdit);
+        });
+        bar.append(
+          el('span', { className: 'inline-confirm-group' }, confirmResetBtn, cancelResetBtn),
+        );
+      } else {
+        const resetAllBtn = el('button', {
+          className: 'btn btn-ghost btn-xs modopt-reset-all-btn',
+          text: 'Reset All',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'modopt-reset-all',
+            ...(modifiedCount === 0 ? { disabled: '' } : {}),
+          },
+        });
+        resetAllBtn.addEventListener('click', () => {
+          if (modifiedCount === 0) return;
+          this.clearResetAllConfirm();
+          this.confirmingResetAll = true;
+          this.resetAllTimer = setTimeout(() => {
+            this.clearResetAllConfirm();
+            if (this.latestState) this.render(this.latestState, this.latestCanEdit);
+          }, 10_000);
+          if (this.latestState) this.render(this.latestState, this.latestCanEdit);
+        });
+        bar.append(resetAllBtn);
+      }
     }
 
     return bar;
   }
 
-  private buildCatalogTabsAndGrid(
-    custom: CustomLobbyConfig,
-    locked: boolean,
-  ): HTMLElement {
-    const container = el('div', { className: 'modoptions-browser' });
+  private syncTabActiveState(): void {
+    const tabsRow = this.catalogTabsEl;
+    if (!tabsRow) return;
     const sections = this.catalog
       ? this.getVisibleSections(this.catalog.sections)
       : [];
-
     const hasSearchOrModifiedFilter =
       this.searchQuery.trim().length > 0 || this.modifiedOnly;
-
     const resolvedActiveKey =
       this.activeSectionKey === TWEAKS_TAB_KEY ||
       sections.some((s) => s.key === this.activeSectionKey)
         ? this.activeSectionKey
         : sections[0]?.key ?? TWEAKS_TAB_KEY;
 
-    // Section tabs
-    const tabsRow = el('div', {
-      className: 'modoptions-tabs',
-      attrs: { role: 'tablist', 'aria-label': 'ModOption sections' },
-    });
-
-    for (const sec of sections) {
-      const isSelected =
-        !hasSearchOrModifiedFilter && resolvedActiveKey === sec.key;
-      const tab = el('button', {
-        className: `modoptions-tab ${isSelected ? 'is-active' : ''}`,
-        text: sec.name || sec.key,
-        attrs: {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': String(isSelected),
-          title: sec.desc || sec.name,
-        },
-      });
-      tab.addEventListener('click', () => {
-        this.activeSectionKey = sec.key;
-        this.searchQuery = '';
-        this.modifiedOnly = false;
-        if (this.latestState) this.render(this.latestState, this.latestCanEdit);
-      });
-      tabsRow.append(tab);
+    const children = tabsRow.children ?? [];
+    for (let i = 0; i < children.length; i += 1) {
+      const tab = children[i] as HTMLElement;
+      const tabKey = tab.getAttribute?.('data-section-key');
+      const isSelected = !hasSearchOrModifiedFilter && tabKey === resolvedActiveKey;
+      tab.classList?.toggle('is-active', isSelected);
+      tab.setAttribute?.('aria-selected', String(isSelected));
     }
+  }
 
-    const tweakCount =
-      getTweakSlots(custom.modOptions, 'tweakdefs').length +
-      getTweakSlots(custom.modOptions, 'tweakunits').length;
+  private renderCatalogViewportContent(
+    scrollViewport: HTMLElement,
+    custom: CustomLobbyConfig,
+    locked: boolean,
+  ): void {
+    clearChildren(scrollViewport);
+    const sections = this.catalog
+      ? this.getVisibleSections(this.catalog.sections)
+      : [];
+    const hasSearchOrModifiedFilter =
+      this.searchQuery.trim().length > 0 || this.modifiedOnly;
+    const resolvedActiveKey =
+      this.activeSectionKey === TWEAKS_TAB_KEY ||
+      sections.some((s) => s.key === this.activeSectionKey)
+        ? this.activeSectionKey
+        : sections[0]?.key ?? TWEAKS_TAB_KEY;
     const isTweaksTab =
       !hasSearchOrModifiedFilter && resolvedActiveKey === TWEAKS_TAB_KEY;
-    const tweaksTab = el('button', {
-      className: `modoptions-tab modoptions-tab-tweaks ${isTweaksTab ? 'is-active' : ''}`,
-      text: tweakCount > 0 ? `Tweaks (Lua) (${tweakCount})` : 'Tweaks (Lua)',
-      attrs: {
-        type: 'button',
-        role: 'tab',
-        'aria-selected': String(isTweaksTab),
-      },
-    });
-    tweaksTab.addEventListener('click', () => {
-      this.activeSectionKey = TWEAKS_TAB_KEY;
-      this.searchQuery = '';
-      this.modifiedOnly = false;
-      if (this.latestState) this.render(this.latestState, this.latestCanEdit);
-    });
-    tabsRow.append(tweaksTab);
-    container.append(tabsRow);
-
-    const scrollViewport = el('div', { className: 'modopt-scroll-viewport' });
 
     if (isTweaksTab) {
       scrollViewport.append(this.buildTweaksLuaTab(custom, locked));
-      container.append(scrollViewport);
-      return container;
+      return;
     }
 
     const allOptions = (this.catalog?.options ?? []).filter(
@@ -897,8 +983,7 @@ export class ModOptionsPanel {
             : 'No matching ModOptions in this view.',
         }),
       );
-      container.append(scrollViewport);
-      return container;
+      return;
     }
 
     const grid = el('div', { className: 'modoptions-grid' });
@@ -914,6 +999,98 @@ export class ModOptionsPanel {
       );
     }
     scrollViewport.append(grid);
+  }
+
+  private buildCatalogTabsAndGrid(
+    custom: CustomLobbyConfig,
+    locked: boolean,
+  ): HTMLElement {
+    const container = el('div', { className: 'modoptions-browser' });
+    const sections = this.catalog
+      ? this.getVisibleSections(this.catalog.sections)
+      : [];
+
+    const hasSearchOrModifiedFilter =
+      this.searchQuery.trim().length > 0 || this.modifiedOnly;
+
+    const resolvedActiveKey =
+      this.activeSectionKey === TWEAKS_TAB_KEY ||
+      sections.some((s) => s.key === this.activeSectionKey)
+        ? this.activeSectionKey
+        : sections[0]?.key ?? TWEAKS_TAB_KEY;
+
+    // Section tabs
+    const tabsRow = el('div', {
+      className: 'modoptions-tabs',
+      attrs: { role: 'tablist', 'aria-label': 'ModOption sections' },
+    });
+    this.catalogTabsEl = tabsRow;
+
+    const activateTabKey = (key: string) => {
+      this.activeSectionKey = key;
+      this.searchQuery = '';
+      this.modifiedOnly = false;
+      if (this.latestState) {
+        this.render(this.latestState, this.latestCanEdit);
+      }
+    };
+
+    for (const sec of sections) {
+      const isSelected =
+        !hasSearchOrModifiedFilter && resolvedActiveKey === sec.key;
+      const tab = el('button', {
+        className: `modoptions-tab ${isSelected ? 'is-active' : ''}`,
+        text: sec.name || sec.key,
+        attrs: {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(isSelected),
+          'data-section-key': sec.key,
+          'data-focus-key': `modopt-tab-${sec.key}`,
+          title: sec.desc || sec.name,
+        },
+      });
+      tab.addEventListener('click', () => {
+        activateTabKey(sec.key);
+      });
+      tabsRow.append(tab);
+    }
+
+    const tweakCount =
+      getTweakSlots(custom.modOptions, 'tweakdefs').length +
+      getTweakSlots(custom.modOptions, 'tweakunits').length;
+    const isTweaksTab =
+      !hasSearchOrModifiedFilter && resolvedActiveKey === TWEAKS_TAB_KEY;
+    const tweaksTab = el('button', {
+      className: `modoptions-tab modoptions-tab-tweaks ${isTweaksTab ? 'is-active' : ''}`,
+      text: tweakCount > 0 ? `Tweaks (Lua) (${tweakCount})` : 'Tweaks (Lua)',
+      attrs: {
+        type: 'button',
+        role: 'tab',
+        'aria-selected': String(isTweaksTab),
+        'data-section-key': TWEAKS_TAB_KEY,
+        'data-focus-key': 'modopt-tab-tweaks',
+      },
+    });
+    tweaksTab.addEventListener('click', () => {
+      activateTabKey(TWEAKS_TAB_KEY);
+    });
+    tabsRow.append(tweaksTab);
+
+    wireTablistKeyboard(tabsRow, {
+      onActivate: (tab) => {
+        const key = tab.getAttribute?.('data-section-key');
+        if (key) activateTabKey(key);
+      },
+    });
+    container.append(tabsRow);
+
+    const scrollViewport = el('div', {
+      className: 'modopt-scroll-viewport',
+      attrs: { role: 'tabpanel' },
+    });
+    this.catalogViewportEl = scrollViewport;
+    this.renderCatalogViewportContent(scrollViewport, custom, locked);
     container.append(scrollViewport);
     return container;
   }
@@ -1209,32 +1386,66 @@ export class ModOptionsPanel {
 
     for (const slot of slots) {
       const card = el('div', { className: 'tweak-slot-card' });
+      const initialCode = this.unsavedTweakDrafts.get(slot.key) ?? slot.lua;
+      const hasUnsavedChanges =
+        !slot.isDraft &&
+        this.unsavedTweakDrafts.has(slot.key) &&
+        initialCode !== slot.lua;
+
       const textarea = el('textarea', {
         className: 'input input-mono tweak-lua-editor',
         attrs: {
           rows: '7',
           spellcheck: 'false',
           'aria-label': `Lua code for ${slot.key}`,
+          'data-focus-key': `tweak-editor-${slot.key}`,
           ...(locked ? { readonly: '' } : {}),
         },
       });
-      textarea.value = slot.lua;
+      textarea.value = initialCode;
+
+      const unsavedBadge = el('span', {
+        className: 'modopt-badge tweak-unsaved-badge',
+        text: 'Unsaved changes',
+      });
+      unsavedBadge.hidden = !hasUnsavedChanges;
+
+      if (!locked) {
+        textarea.addEventListener('input', () => {
+          const val = textarea.value;
+          if (slot.isDraft) {
+            const draft = this.draftTweakKeys.find((d) => d.key === slot.key);
+            if (draft) draft.lua = val;
+            this.unsavedTweakDrafts.set(slot.key, val);
+            return;
+          }
+          if (val !== slot.lua) {
+            this.unsavedTweakDrafts.set(slot.key, val);
+            unsavedBadge.hidden = false;
+          } else {
+            this.unsavedTweakDrafts.delete(slot.key);
+            unsavedBadge.hidden = true;
+          }
+        });
+      }
 
       const header = el('div', { className: 'tweak-slot-header' },
         el('strong', { className: 'tweak-slot-key', text: slot.key }),
         slot.isDraft
           ? el('span', { className: 'modopt-badge', text: 'Unsaved Draft' })
           : el('span', { className: 'meta-chip', text: 'Active (Base64)' }),
+        unsavedBadge,
       );
 
       if (!locked) {
         const applyBtn = el('button', {
           className: 'btn btn-primary btn-xs',
           text: 'Apply Lua',
-          attrs: { type: 'button' },
+          attrs: { type: 'button', 'data-focus-key': `tweak-apply-${slot.key}` },
         });
         applyBtn.addEventListener('click', () => {
           const code = textarea.value;
+          this.unsavedTweakDrafts.delete(slot.key);
           if (!code.trim()) {
             this.draftTweakKeys = this.draftTweakKeys.filter(
               (d) => d.key !== slot.key,
@@ -1252,9 +1463,10 @@ export class ModOptionsPanel {
         const removeBtn = el('button', {
           className: 'btn btn-ghost btn-xs',
           text: 'Remove',
-          attrs: { type: 'button' },
+          attrs: { type: 'button', 'data-focus-key': `tweak-remove-${slot.key}` },
         });
         removeBtn.addEventListener('click', () => {
+          this.unsavedTweakDrafts.delete(slot.key);
           this.draftTweakKeys = this.draftTweakKeys.filter(
             (d) => d.key !== slot.key,
           );

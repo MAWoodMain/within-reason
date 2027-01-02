@@ -1,7 +1,8 @@
 import type { ReplayServiceStatus, ReplaySettings } from '@within-reason/shared';
 import { adminReplayAnalysis, ApiError } from '../../api.js';
 import { el } from '../../dom.js';
-import { formatBytes } from './format.js';
+import { formatBytes, formatTimestamp } from './format.js';
+import { buildErrorAlert } from './confirmModal.js';
 import './replay-analysis.css';
 
 const hint = (text: string) => el('p', { className: 'field-hint', text });
@@ -34,8 +35,7 @@ function bars(rows: { label: string; count: number }[], maps = false) {
   }));
 }
 
-const when = (ms: number | null) => ms == null ? '—' :
-  new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const when = (ms: number | null) => formatTimestamp(ms);
 
 const reasons = {
   unconfigured: 'Worker access is not configured',
@@ -120,6 +120,7 @@ export class ReplayAnalysis {
   private readonly cache = el('div');
   private readonly coverage = el('div');
   private readonly message = el('p', { className: 'field-hint', attrs: { role: 'status' } });
+  private readonly errorSlot = el('div', { className: 'ra-stack' });
   private readonly refresh = button('Refresh');
   private readonly scan = button('Request scan');
   private readonly save = button('Save settings', true);
@@ -140,7 +141,8 @@ export class ReplayAnalysis {
       hint('High-rated ranked duels and less represented maps get priority. Live games take precedence over background work.'),
       this.form,
       hint('Saving interrupts the current task. A scan uses the saved settings. The daily limit resets at midnight UTC.'),
-      this.message),
+      this.message,
+      this.errorSlot),
     this.cache,
     el('div', { className: 'ra-columns' }, this.queue, this.coverage));
 
@@ -215,15 +217,21 @@ export class ReplayAnalysis {
         this.limit.value = String(s.settings.dailyLimit);
         this.dirty = false;
       }
+      this.errorSlot.replaceChildren();
       this.message.className = 'field-hint';
       this.message.textContent = saving ? 'Settings saved.' :
         change === 'scan' ? 'Scan requested. Live games still take priority.' : '';
     } catch (err) {
       if (signal.aborted) return;
       if (err instanceof ApiError && err.status === 401) return this.expire();
-      this.message.className = 'field-hint ra-error';
-      this.message.textContent = change ? 'Could not confirm this change. Refresh to check the saved settings.' :
-        'Could not refresh replay status. Check the last update time before acting.';
+      this.message.textContent = '';
+      this.errorSlot.replaceChildren(
+        buildErrorAlert(
+          change ? 'Could not confirm this change. Refresh to check the saved settings.' :
+            'Could not refresh replay status. Check the last update time before acting.',
+          () => void this.load(),
+        ),
+      );
     } finally {
       if (!signal.aborted) {
         this.busy = false;

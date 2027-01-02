@@ -17,12 +17,18 @@ it('filters match history by Hell Raptors and keeps the mode in match links', as
     }],
   }));
   await renderHistory(dom.root, '#history?mode=siege');
-  expect(globalThis.fetch).toHaveBeenCalledWith('/api/history?mode=siege&page=0');
+  expect(globalThis.fetch).toHaveBeenCalledWith(
+    '/api/history?mode=siege&page=0',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
   const tab = findNodes(dom.root, n => n.attrs.href === '#history?mode=siege')[0];
   expect(tab.textContent).toBe('Hell Raptors');
   expect(tab.attrs['aria-current']).toBe('page');
   const row = findNodes(dom.root, n => n.attrs.href === '#history/siege-1?mode=siege&page=0')[0];
   expect(collectAllText(row)).toContain('Hell Raptors · Evolving');
+  expect(findNodes(dom.root, n => n.attrs['aria-live'] === 'polite')).toHaveLength(0);
+  expect(findNodes(dom.root, n => n.attrs.role === 'status')[0].textContent).toContain('Showing 1 of 1 match');
+  expect(findNodes(dom.root, n => n.className === 'history-pages')[0].attrs['aria-label']).toBe('Match history pages');
 });
 
 it('shows the last Arms Race era and keeps AI opponents in the roster', async () => {
@@ -68,11 +74,9 @@ it('sorts the tower breakdown by raw efficiency in both directions with missing 
   expect(rate.parentNode?.getAttribute('aria-sort')).toBeNull();
 });
 
-it('requires explicit selection and confirmation before linking a historical player slot', async () => {
+it('requires explicit selection and inline confirmation before linking a historical player slot', async () => {
   createFakeDom();
   const { historyReview } = await import('../src/components/HistoryReview.js');
-  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-  window.confirm = confirm;
   const writes: unknown[] = [];
   globalThis.fetch = vi.fn<typeof fetch>(async (path, init) => {
     expect(path).toBe('/api/admin/accounts/target/history');
@@ -88,19 +92,82 @@ it('requires explicit selection and confirmation before linking a historical pla
   });
   const panel = historyReview({ name: 'Echo', id: 'target', email: 'test@example.org', can_host: false, admin: false });
   const button = (label: string) => findNodes(panel, n => n.tagName === 'BUTTON' && n.textContent.startsWith(label))[0] as unknown as HTMLButtonElement;
+  const searchInput = findNodes(panel, n => n.attrs.type === 'search')[0] as unknown as HTMLInputElement;
+  searchInput.value = '   ';
+  searchInput.oninput!(new Event('input'));
+  expect(button('Find past games').disabled).toBe(true);
+  searchInput.value = 'Echo';
+  searchInput.oninput!(new Event('input'));
+  expect(button('Find past games').disabled).toBe(false);
+
   button('Find past games').onclick!(new Event('click') as PointerEvent);
   await flushMicrotasks();
   const apply = button('Link selected');
   expect(apply.disabled).toBe(true);
+
+  // Typing in search box keeps existing results visible until submitted
+  searchInput.value = 'Echo2';
+  searchInput.oninput!(new Event('input'));
+  expect(findNodes(panel, n => n.attrs.type === 'checkbox')).toHaveLength(2);
+
+  // Select all on page works and toggles
+  button('Select all on page').onclick!(new Event('click') as PointerEvent);
+  expect(apply.disabled).toBe(false);
+  expect(apply.textContent).toBe('Link selected (2)');
+  button('Clear selection').onclick!(new Event('click') as PointerEvent);
+  expect(apply.disabled).toBe(true);
+
   const slot = findNodes(panel, n => n.attrs.type === 'checkbox')[1] as unknown as HTMLInputElement;
   slot.checked = true;
   slot.onchange!(new Event('change'));
   expect(apply.disabled).toBe(false);
-  await apply.onclick!(new Event('click') as PointerEvent);
+  apply.onclick!(new Event('click') as PointerEvent);
   expect(writes).toEqual([]);
-  await apply.onclick!(new Event('click') as PointerEvent);
+  button('Cancel').onclick!(new Event('click') as PointerEvent);
+  expect(writes).toEqual([]);
+  apply.onclick!(new Event('click') as PointerEvent);
+  button('Confirm link').onclick!(new Event('click') as PointerEvent);
+  await flushMicrotasks();
   expect(writes).toEqual([[{ participant: 2, match: 'past' }]]);
   expect(collectAllText(panel)).toContain('Linked 1');
+});
+
+it('hides zeroed stats when empty, clamps invalid page, inspects wave bars, and ignores stale responses', async () => {
+  const dom = createFakeDom();
+  document.createDocumentFragment = () => document.createElement('div') as unknown as DocumentFragment;
+  const { renderHistory } = await import('../src/components/MatchHistory.js');
+
+  let resolveFirst!: (r: Response) => void;
+  const firstPromise = new Promise<Response>(r => { resolveFirst = r; });
+  globalThis.fetch = vi.fn<typeof fetch>()
+    .mockImplementationOnce(() => firstPromise)
+    .mockResolvedValueOnce(Response.json({
+      total: 0, played: 0, wins: 0, losses: 0, seconds: 0, pageSize: 25, matches: [],
+    }));
+  const first = renderHistory(dom.root, '#history?page=-5');
+  const second = renderHistory(dom.root, '#history?page=abc');
+  await second;
+  expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/history?mode=&page=0', expect.any(Object));
+  expect(dom.root.querySelector('.history-stats')).toBeNull();
+  // Resolve stale first response; it must not overwrite the empty second view
+  resolveFirst(Response.json({
+    total: 5, played: 5, wins: 5, losses: 0, seconds: 900, pageSize: 25,
+    matches: [{ id: 'stale', map: 'StaleMap', mode: 'td', game: 'td', started: '2026-12-01T00:00:00Z', result: 'win', seconds: 100, humans: 1, bots: 0 }],
+  }));
+  await first;
+  expect(collectAllText(dom.root)).not.toContain('StaleMap');
+
+  // Wave bars are focusable buttons updating the readout
+  globalThis.fetch = vi.fn<typeof fetch>(async () => Response.json({
+    map: 'TowerMap', mode: 'td', game: 'td', started: '2026-12-01T00:00:00Z',
+    players: [], lanes: [], units: [], towers: [], humans: 1, bots: 0,
+    waves: [{ wave: 1, enemies: 10, lives: 20 }, { wave: 2, enemies: 25, lives: 18 }],
+  }));
+  await renderHistory(dom.root, '#history/td-1');
+  const waveBars = findNodes(dom.root, n => n.tagName === 'BUTTON' && n.attrs['aria-label']?.startsWith('Wave '));
+  expect(waveBars).toHaveLength(2);
+  waveBars[1].click();
+  expect(dom.root.querySelector('.history-series-readout')?.textContent).toBe('Wave 2 · 18 lives · 25 enemies');
 });
 
 it('keeps public replays external, shows dated ratings and retains source on pagination', async () => {

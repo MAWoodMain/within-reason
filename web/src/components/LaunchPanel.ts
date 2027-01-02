@@ -11,6 +11,7 @@ import {
   el,
   makeCopyButton,
 } from '../dom.js';
+import { captureFocus, restoreFocus } from '../features/lobby/focusGuard.js';
 import {
   buildCliFallbackCommand,
   buildLaunchUri,
@@ -114,7 +115,13 @@ export function clearStoredActiveLaunch(roomId?: string): void {
 
 function loadSidebarCollapsed(): boolean {
   try {
-    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) !== 'false';
+    const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+    if (typeof window.innerWidth === 'number' && window.innerWidth >= 1200) {
+      return false;
+    }
+    return true;
   } catch {
     return true;
   }
@@ -146,6 +153,8 @@ export class LaunchPanel {
   private forceStartConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private confirmingCloseLobby = false;
   private closeLobbyConfirmTimer: ReturnType<typeof setTimeout> | null = null;
+  private confirmingKickMemberId: string | null = null;
+  private kickConfirmTimer: ReturnType<typeof setTimeout> | null = null;
   private secondLaunchDismissTimer: ReturnType<typeof setTimeout> | null = null;
   private capacity: ServerCapacityInfo | null = null;
   private capacityPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -364,6 +373,7 @@ export class LaunchPanel {
     this.clearStopConfirm();
     this.clearForceStartConfirm();
     this.clearCloseLobbyConfirm();
+    this.clearKickConfirm();
     this.clearSecondLaunchDismissTimer();
     this.pendingSecondLaunch = null;
     this.closeLaunchChannel();
@@ -471,6 +481,55 @@ export class LaunchPanel {
     }
   }
 
+  private clearKickConfirm(): void {
+    this.confirmingKickMemberId = null;
+    if (this.kickConfirmTimer !== null) {
+      clearTimeout(this.kickConfirmTimer);
+      this.kickConfirmTimer = null;
+    }
+  }
+
+  private buildLaunchControl(
+    state: RoomState,
+    launchUri: string,
+    launchEnabled: boolean,
+    launchDisabledReason: string,
+    playerName: string,
+    isSpectator: boolean,
+    extraClass = 'btn-lg',
+    focusKey = 'launch-cta',
+  ): HTMLElement {
+    const label = formatLaunchButtonLabel(
+      state.matchStatus,
+      playerName,
+      isSpectator,
+    );
+    if (!launchEnabled) {
+      return el('button', {
+        className: `btn btn-launch launch-cta ${extraClass} is-disabled`.trim(),
+        text: label,
+        attrs: {
+          type: 'button',
+          disabled: '',
+          title: launchDisabledReason,
+          'data-focus-key': focusKey,
+        },
+      });
+    }
+    const launchLink = el('a', {
+      className: `btn btn-launch launch-cta ${extraClass}`.trim(),
+      text: label,
+      attrs: {
+        href: launchUri,
+        'data-focus-key': focusKey,
+      },
+    });
+    launchLink.addEventListener('click', (e) => {
+      this.handleLaunchClick(e, state.roomId, launchUri);
+    });
+    return launchLink;
+  }
+
   private clearSecondLaunchDismissTimer(): void {
     if (this.secondLaunchDismissTimer !== null) {
       clearTimeout(this.secondLaunchDismissTimer);
@@ -508,6 +567,7 @@ export class LaunchPanel {
     joinToken: string,
     isHost: boolean,
   ): void {
+    const focusSnap = captureFocus(this.root);
     this.latestRenderArgs = { state, currentMemberId, joinToken, isHost };
     clearChildren(this.root);
 
@@ -554,9 +614,24 @@ export class LaunchPanel {
     if (!isLaunchEnabled(state.matchStatus, state.matchStatusDetail)) {
       this.pendingSecondLaunch = null;
     }
+    const otherMembersCount = state.members.filter(
+      (m) => m.memberId !== currentMemberId,
+    ).length;
+    const closeRequiresConfirm = activeMatch || otherMembersCount > 0;
+
     if (!activeMatch || !isHost) {
       this.clearStopConfirm();
+    }
+    if (!isHost || !closeRequiresConfirm) {
       this.clearCloseLobbyConfirm();
+    }
+    if (
+      !isHost ||
+      activeMatch ||
+      (this.confirmingKickMemberId !== null &&
+        !state.members.some((m) => m.memberId === this.confirmingKickMemberId))
+    ) {
+      this.clearKickConfirm();
     }
     if (state.matchStatus !== 'WAITING_FOR_CLIENTS' || !isHost) {
       this.clearForceStartConfirm();
@@ -597,7 +672,6 @@ export class LaunchPanel {
 
     const collapseBtn = el('button', {
       className: 'btn btn-ghost btn-xs launch-collapse-btn',
-      text: this.collapsed ? '◂ Expand' : 'Collapse ▸',
       attrs: {
         type: 'button',
         title: this.collapsed ? 'Expand panel' : 'Collapse panel',
@@ -605,8 +679,20 @@ export class LaunchPanel {
         'aria-label': this.collapsed
           ? 'Expand Match Control panel'
           : 'Collapse Match Control panel',
+        'data-focus-key': 'launch-collapse',
       },
-    });
+    },
+      el('span', {
+        className: 'launch-collapse-desktop',
+        text: this.collapsed ? '◂ Expand' : 'Collapse ▸',
+        attrs: { 'aria-hidden': 'true' },
+      }),
+      el('span', {
+        className: 'launch-collapse-mobile',
+        text: this.collapsed ? '▾ Expand' : 'Collapse ▴',
+        attrs: { 'aria-hidden': 'true' },
+      }),
+    );
     collapseBtn.addEventListener('click', () => {
       this.toggleCollapsed();
     });
@@ -786,11 +872,12 @@ export class LaunchPanel {
     if (me && !myIsSpectator) {
       const pressed = ready?.ready ?? me.ready;
       const readyBtn = el('button', {
-        className: `btn ${pressed ? 'btn-success' : 'btn-secondary'}`,
+        className: `btn ${pressed ? 'btn-success' : 'btn-primary'}`,
         text: ready ? (pressed ? 'Ready ✓ · Saving…' : 'Not ready · Saving…') : me.ready ? 'Ready ✓' : 'Mark Ready',
         attrs: {
           type: 'button',
           'aria-pressed': String(pressed),
+          'data-focus-key': 'launch-ready',
           ...(ready ? busy : {}),
         },
       });
@@ -807,6 +894,7 @@ export class LaunchPanel {
           text: starting ? 'Starting…' : 'Start Match',
           attrs: {
             type: 'button',
+            'data-focus-key': 'launch-start',
             ...(starting || ready ? busy : canStart
               ? {}
               : { disabled: '', title: startDisabledReason }),
@@ -978,8 +1066,105 @@ export class LaunchPanel {
       );
     }
 
+    const buildMobileStickyBar = (): HTMLElement => {
+      const summaryText = activeMatch
+        ? `${connectedSeatedCount}/${claimedMembers.length} in BAR`
+        : `${readyPlayerCount}/${seatedPlayerMembers.length} ready`;
+      const bar = el('div', {
+        className: 'launch-mobile-sticky-bar',
+        attrs: { role: 'region', 'aria-label': 'Quick match actions' },
+      });
+      bar.append(
+        el('div', { className: 'launch-mobile-summary' },
+          el('span', {
+            className: `status-pill tone-${statusInfo.tone}`,
+            text: statusInfo.label,
+          }),
+          el('span', {
+            className: 'launch-mobile-counter',
+            text: summaryText,
+          }),
+        ),
+      );
+      const mobileActions = el('div', { className: 'launch-mobile-actions' });
+      if (me && !myIsSpectator && !activeMatch) {
+        const pressed = ready?.ready ?? me.ready;
+        const mReadyBtn = el('button', {
+          className: `btn ${pressed ? 'btn-success' : 'btn-primary'} launch-mobile-btn`,
+          text: ready ? (pressed ? 'Ready ✓ · Saving…' : 'Not ready · Saving…') : me.ready ? 'Ready ✓' : 'Mark Ready',
+          attrs: {
+            type: 'button',
+            'aria-pressed': String(pressed),
+            'data-focus-key': 'mobile-launch-ready',
+            ...(ready ? busy : {}),
+          },
+        });
+        mReadyBtn.addEventListener('click', () => {
+          this.props.onSetReady(!me.ready);
+        });
+        mobileActions.append(mReadyBtn);
+      }
+      if (isHost && !activeMatch) {
+        const mStartBtn = el('button', {
+          className: 'btn btn-primary launch-mobile-btn',
+          text: starting ? 'Starting…' : 'Start Match',
+          attrs: {
+            type: 'button',
+            'data-focus-key': 'mobile-launch-start',
+            ...(starting || ready ? busy : canStart
+              ? {}
+              : { disabled: '', title: startDisabledReason }),
+          },
+        });
+        mStartBtn.addEventListener('click', () => {
+          this.props.onStartMatch();
+        });
+        mobileActions.append(mStartBtn);
+      }
+      if (myClaimedSlot && activeMatch) {
+        const launchUri = buildLaunchUri(
+          window.location.origin,
+          state.roomId,
+          joinToken,
+        );
+        const launchEnabled = isLaunchEnabled(
+          state.matchStatus,
+          state.matchStatusDetail,
+        );
+        const launchDisabledReason =
+          getLaunchDisabledReason(state.matchStatus, state.matchStatusDetail) ??
+          'Start the match first';
+        const playerName =
+          myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
+        const isSpectator = isSpectatorSlot(myClaimedSlot);
+        mobileActions.append(
+          this.buildLaunchControl(
+            state,
+            launchUri,
+            launchEnabled,
+            launchDisabledReason,
+            playerName,
+            isSpectator,
+            'launch-mobile-btn',
+            'mobile-launch-cta',
+          ),
+        );
+      }
+      bar.append(mobileActions);
+      return bar;
+    };
+
     if (this.collapsed) {
       const compactLaunchBlock = el('div', { className: 'launch-uri-block is-compact' });
+      if (isHost && !activeMatch && !canStart && startDisabledReason) {
+        compactLaunchBlock.append(
+          el('p', {
+            className: 'hint-note launch-compact-hint launch-disabled-reason',
+            text: startDisabledReason,
+            attrs: { role: 'status' },
+          }),
+        );
+      }
       if (!myClaimedSlot) {
         compactLaunchBlock.append(
           el('p', {
@@ -1004,49 +1189,34 @@ export class LaunchPanel {
           myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
         const isSpectator = isSpectatorSlot(myClaimedSlot);
 
-        const launchLink = el('a', {
-          className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
-          text: formatLaunchButtonLabel(
-            state.matchStatus,
-            playerName,
-            isSpectator,
-          ),
-          attrs: {
-            href: launchUri,
-            ...(launchEnabled
-              ? {}
-              : {
-                  'aria-disabled': 'true',
-                  tabindex: '-1',
-                  title: launchDisabledReason,
-                }),
-          },
-        });
-        if (launchEnabled) {
-          launchLink.addEventListener('click', (e) => {
-            this.handleLaunchClick(e, state.roomId, launchUri);
-          });
-        } else {
-          launchLink.addEventListener('click', (e) => {
-            e.preventDefault();
-          });
+        const launchControl = this.buildLaunchControl(
+          state,
+          launchUri,
+          launchEnabled,
+          launchDisabledReason,
+          playerName,
+          isSpectator,
+          'btn-lg',
+          'launch-cta-compact',
+        );
+        compactLaunchBlock.append(launchControl);
+        if (!launchEnabled) {
+          compactLaunchBlock.append(
+            el('p', {
+              className: 'hint-note launch-compact-hint launch-disabled-reason',
+              text: launchDisabledReason,
+              attrs: { role: 'status' },
+            }),
+          );
         }
-        compactLaunchBlock.append(launchLink);
         const secondLaunchBox = this.renderSecondLaunchConfirmBox(state.roomId);
         if (secondLaunchBox) {
           compactLaunchBlock.append(secondLaunchBox);
         }
       }
-      if (isHost && capacityExhausted && startDisabledReason) {
-        compactLaunchBlock.append(
-          el('p', {
-            className: 'hint-note launch-compact-hint',
-            text: startDisabledReason,
-          }),
-        );
-      }
       panel.append(compactLaunchBlock);
-      this.root.append(panel);
+      this.root.append(panel, buildMobileStickyBar());
+      restoreFocus(this.root, focusSnap);
       return;
     }
 
@@ -1188,19 +1358,58 @@ export class LaunchPanel {
           memberActionsEl.append(editorBtn);
         }
         if (canKick) {
-          const kickBtn = el('button', {
-            className: 'btn btn-xs member-kick-btn',
-            text: 'Kick',
-            attrs: {
-              type: 'button',
-              'aria-label': `Kick ${member.displayName}`,
-              title: `Remove ${member.displayName} from room`,
-            },
-          });
-          kickBtn.addEventListener('click', () => {
-            this.props.onKickMember?.(member.memberId);
-          });
-          memberActionsEl.append(kickBtn);
+          if (this.confirmingKickMemberId === member.memberId) {
+            const confirmKickBtn = el('button', {
+              className: 'btn btn-danger btn-xs member-kick-confirm-btn',
+              text: 'Confirm kick?',
+              attrs: {
+                type: 'button',
+                'aria-label': `Confirm kick ${member.displayName}`,
+                'data-focus-key': `member-kick-confirm-${member.memberId}`,
+              },
+            });
+            confirmKickBtn.addEventListener('click', () => {
+              this.clearKickConfirm();
+              this.props.onKickMember?.(member.memberId);
+            });
+            const cancelKickBtn = el('button', {
+              className: 'btn btn-ghost btn-xs member-kick-cancel-btn',
+              text: 'Cancel',
+              attrs: {
+                type: 'button',
+                'aria-label': `Cancel kick ${member.displayName}`,
+                'data-focus-key': `member-kick-cancel-${member.memberId}`,
+              },
+            });
+            cancelKickBtn.addEventListener('click', () => {
+              this.clearKickConfirm();
+              this.rerenderLatest();
+            });
+            memberActionsEl.append(confirmKickBtn, cancelKickBtn);
+          } else {
+            const kickBtn = el('button', {
+              className: 'btn btn-xs member-kick-btn',
+              text: 'Kick',
+              attrs: {
+                type: 'button',
+                'aria-label': `Kick ${member.displayName}`,
+                title: `Remove ${member.displayName} from room`,
+                'data-focus-key': `member-kick-${member.memberId}`,
+              },
+            });
+            kickBtn.addEventListener('click', () => {
+              this.clearKickConfirm();
+              this.confirmingKickMemberId = member.memberId;
+              this.kickConfirmTimer = setTimeout(() => {
+                this.clearKickConfirm();
+                if (!this.destroyed) {
+                  this.rerenderLatest();
+                }
+              }, 10_000);
+              this.rerenderLatest();
+            });
+            memberActionsEl.append(kickBtn);
+          }
         }
       }
 
@@ -1286,33 +1495,16 @@ export class LaunchPanel {
         myClaimedSlot.claimedByName ?? me?.displayName ?? 'Player';
       const isSpectator = isSpectatorSlot(myClaimedSlot);
 
-      const launchLink = el('a', {
-        className: `btn btn-launch launch-cta btn-lg${launchEnabled ? '' : ' is-disabled'}`,
-        text: formatLaunchButtonLabel(
-          state.matchStatus,
-          playerName,
-          isSpectator,
-        ),
-        attrs: {
-          href: launchUri,
-          ...(launchEnabled
-            ? {}
-            : {
-                'aria-disabled': 'true',
-                tabindex: '-1',
-                title: launchDisabledReason,
-              }),
-        },
-      });
-      if (launchEnabled) {
-        launchLink.addEventListener('click', (e) => {
-          this.handleLaunchClick(e, state.roomId, launchUri);
-        });
-      } else {
-        launchLink.addEventListener('click', (e) => {
-          e.preventDefault();
-        });
-      }
+      const launchControl = this.buildLaunchControl(
+        state,
+        launchUri,
+        launchEnabled,
+        launchDisabledReason,
+        playerName,
+        isSpectator,
+        'btn-lg',
+        'launch-cta',
+      );
 
       if (!launchEnabled) {
         launchBlock.append(
@@ -1385,7 +1577,7 @@ export class LaunchPanel {
       });
 
       const secondLaunchBox = this.renderSecondLaunchConfirmBox(state.roomId);
-      launchBlock.append(launchLink);
+      launchBlock.append(launchControl);
       if (secondLaunchBox) {
         launchBlock.append(secondLaunchBox);
       }
@@ -1473,11 +1665,14 @@ export class LaunchPanel {
           type: 'button',
           'aria-label': 'Close lobby',
           title: 'Close lobby for all players',
-          ...(activeMatch && this.confirmingCloseLobby ? { disabled: '' } : {}),
+          'data-focus-key': 'launch-close-lobby',
+          ...(closeRequiresConfirm && this.confirmingCloseLobby
+            ? { disabled: '' }
+            : {}),
         },
       });
       closeLobbyBtn.addEventListener('click', () => {
-        if (!activeMatch) {
+        if (!closeRequiresConfirm) {
           this.clearCloseLobbyConfirm();
           this.props.onCloseLobby?.();
           return;
@@ -1498,11 +1693,11 @@ export class LaunchPanel {
         el('div', { className: 'launch-close-lobby-row' }, closeLobbyBtn),
       );
 
-      if (activeMatch && this.confirmingCloseLobby) {
+      if (closeRequiresConfirm && this.confirmingCloseLobby) {
         const cancelCloseBtn = el('button', {
           className: 'btn btn-secondary btn-sm',
           text: 'Cancel',
-          attrs: { type: 'button' },
+          attrs: { type: 'button', 'data-focus-key': 'launch-close-cancel' },
         });
         cancelCloseBtn.addEventListener('click', () => {
           this.clearCloseLobbyConfirm();
@@ -1511,8 +1706,8 @@ export class LaunchPanel {
 
         const confirmCloseBtn = el('button', {
           className: 'btn btn-danger btn-sm launch-close-lobby-confirm-btn',
-          text: 'Yes, Close Lobby',
-          attrs: { type: 'button' },
+          text: activeMatch ? 'Yes, Close Lobby' : 'Confirm close?',
+          attrs: { type: 'button', 'data-focus-key': 'launch-close-confirm' },
         });
         confirmCloseBtn.addEventListener('click', () => {
           this.clearCloseLobbyConfirm();
@@ -1531,7 +1726,9 @@ export class LaunchPanel {
             },
             el('p', {
               className: 'stop-confirm-text',
-              text: 'Are you sure? Closing the lobby will stop the active match and remove all players.',
+              text: activeMatch
+                ? 'Are you sure? Closing the lobby will stop the active match and remove all players.'
+                : `Close this lobby and remove ${otherMembersCount} other player${otherMembersCount === 1 ? '' : 's'}?`,
             }),
             el(
               'div',
@@ -1544,9 +1741,10 @@ export class LaunchPanel {
       }
     }
 
-    this.root.append(panel);
+    this.root.append(panel, buildMobileStickyBar());
     if (this.serverLogOpen && logPreEl) {
       logPreEl.scrollTop = logPreEl.scrollHeight;
     }
+    restoreFocus(this.root, focusSnap);
   }
 }

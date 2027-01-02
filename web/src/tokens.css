@@ -48,6 +48,9 @@
   --red-bg: rgba(244, 63, 94, 0.16);
   --warn-bg: rgba(242, 169, 0, 0.16);
   --muted-bg: rgba(148, 175, 214, 0.14);
+  --disabled-bg: #161e2b;
+  --disabled-border: #3a4a63;
+  --disabled-text: #8c9db8;
   --focus-ring: #ffb81c;
 
   --radius: 2px;

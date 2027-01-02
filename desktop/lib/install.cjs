@@ -43,20 +43,28 @@ async function verify(file, expected, signal) {
   if (hash.digest('hex') !== expected) throw Error('File verification failed. Please retry the installation.');
 }
 
+const TOTAL_STEPS = 5;
+
+function emitProgress(progress, phase, step, percent, message) {
+  progress({ phase, step, totalSteps: TOTAL_STEPS, percent, message });
+}
+
 async function download(build, archive, signal, progress) {
   const url = 'https://github.com/beyond-all-reason/RecoilEngine/releases/download/' +
     version + '/recoil_' + version + '_amd64-' + build.os + '.7z';
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(15 * 60 * 1000)]);
   const res = await fetch(url, {signal:deadline});
   if (!res.ok || !res.body || !res.url.startsWith('https://')) throw Error('Unable to download the Recoil engine.');
-  let size = 0, previous = 0;
+  let size = 0, previous = -1;
   await pipeline(res.body, async function* track(source) {
     for await (const chunk of source) {
       size += chunk.length;
       if (size > build.size) throw Error('Unexpected engine download size.');
       const percent = Math.floor(size * 100 / build.size);
-      if (percent !== previous) progress('Downloading Recoil ' + version + ' · ' + percent + '%');
-      previous = percent;
+      if (percent !== previous) {
+        emitProgress(progress, 'downloading-engine', 1, percent, 'Downloading Recoil ' + version + ' · ' + percent + '%');
+        previous = percent;
+      }
       yield chunk;
     }
   }, fs.createWriteStream(archive, {flags:'wx'}), {signal: deadline});
@@ -78,7 +86,7 @@ function checkListing(listing) {
 }
 
 // Wait for close even when cancelling, so cleanup never races the downloader.
-function execute(program, args, cwd, signal, phase, progress) {
+function execute(program, args, cwd, signal, phase, progress, meta = null) {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, {
@@ -100,7 +108,11 @@ function execute(program, args, cwd, signal, phase, progress) {
         if (text.length > 1024 * 1024) stop();
       } else {
         const percent = [...chunk.matchAll(/\[Progress\]\s+(\d+)%/g)].at(-1)?.[1];
-        if (percent && percent !== previous) progress(phase + ' · ' + percent + '%');
+        if (percent && percent !== previous) {
+          const clamped = Math.max(0, Math.min(100, Number(percent)));
+          if (meta) emitProgress(progress, meta.id, meta.step, clamped, phase + ' · ' + clamped + '%');
+          else progress(phase + ' · ' + clamped + '%');
+        }
         if (percent) previous = percent;
       }
     });
@@ -120,26 +132,26 @@ async function provision(dir, sevenZip, signal, progress) {
   const archive = path.join(dir, 'recoil.7z');
   const bin = path.join(dir, engine);
   const downloader = path.join(bin, 'pr-downloader' + ext);
-  progress('Downloading Recoil ' + version);
+  emitProgress(progress, 'downloading-engine', 1, 0, 'Downloading Recoil ' + version);
   await download(build, archive, signal, progress);
-  progress('Extracting verified engine');
-  checkListing(await execute(sevenZip, ['l','-ba','-slt',archive], dir, signal, 'Checking archive', progress));
-  await execute(sevenZip, ['x','-y','-o' + bin,archive], dir, signal, 'Extracting engine', progress);
+  emitProgress(progress, 'extracting-engine', 2, null, 'Extracting verified engine');
+  checkListing(await execute(sevenZip, ['l','-ba','-slt',archive], dir, signal, 'Checking archive', progress, { id: 'extracting-engine', step: 2 }));
+  await execute(sevenZip, ['x','-y','-o' + bin,archive], dir, signal, 'Extracting engine', progress, { id: 'extracting-engine', step: 2 });
   await fsp.unlink(archive);
   for (const item of ['spring' + ext, 'pr-downloader' + ext, 'AI/Skirmish/BARb/stable/AIInfo.lua', 'base/springcontent.sdz']) {
     const file = path.join(bin, item);
     if (!(await fsp.lstat(file)).isFile()) throw Error('Incomplete Recoil installation.');
     if (process.platform === 'linux' && !item.includes('/')) await fsp.chmod(file, 0o755);
   }
-  const run = async (phase, ...args) => {
-    progress(phase);
-    await execute(downloader, ['--filesystem-writepath', dir, ...args], dir, signal, phase, progress);
+  const run = async (id, step, phase, ...args) => {
+    emitProgress(progress, id, step, 0, phase);
+    await execute(downloader, ['--filesystem-writepath', dir, ...args], dir, signal, phase, progress, { id, step });
   };
-  await run('Downloading Beyond All Reason', '--download-game', game);
-  await run('Downloading maps', ...maps.flatMap(name => ['--download-map', name]));
-  progress('Checking downloaded files');
+  await run('downloading-game', 3, 'Downloading Beyond All Reason', '--download-game', game);
+  await run('downloading-maps', 4, 'Downloading maps', ...maps.flatMap(name => ['--download-map', name]));
+  emitProgress(progress, 'validating', 5, null, 'Checking downloaded files');
   for (const [name, hash] of Object.entries(files)) await verify(path.join(dir, name), hash, signal);
-  await run('Validating game content', '--validate-sdp', path.join(dir, sdp));
+  await run('validating', 5, 'Validating game content', '--validate-sdp', path.join(dir, sdp));
   await fsp.writeFile(path.join(dir, library), JSON.stringify({game, maps}));
 }
 

@@ -5,12 +5,20 @@ import './strategy-battlefield.css';
 type Side = StrategyTimeline['players'][number];
 type Position = { x: number; z: number };
 type Layer = 'Buildings' | 'Mobiles' | 'Trails' | 'Combat';
-const colors = ['#53ddff', '#ff8974'];
+const colors = ['#53ddff', '#ff8974', '#a7f370', '#f6c85f', '#d29bff', '#ff8cd9'];
+const trailDashes = ['', '6 4', '2 3', '8 3 2 3'];
+const outlineStrokes = ['#07101c', '#f8fafc', '#07101c', '#f8fafc'];
 const clock = (seconds: number) => Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+function sectorOf(x: number, z: number, width: number, height: number): 'NW' | 'NE' | 'SW' | 'SE' {
+  const ns = z < height / 2 ? 'N' : 'S';
+  const ew = x < width / 2 ? 'W' : 'E';
+  return (ns + ew) as 'NW' | 'NE' | 'SW' | 'SE';
+}
 function svg(tag: string, attributes: Record<string, string | number>, title?: string) {
   const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
   for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, String(value));
   if (title) {
+    node.setAttribute('data-inspect', title);
     const hint = svg('title', {});
     hint.textContent = title;
     node.append(hint);
@@ -63,10 +71,30 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
     'aria-label': 'Observed unit positions and recent combat on ' + data.map });
   const board = el('div', { className: 'bf-board' }, terrain, overlay);
   board.style.aspectRatio = width + ' / ' + height;
-  const readout = el('output');
+  const readout = el('span', { className: 'bf-readout' });
   const slider = el('input', { attrs: { type: 'range', min: '0', max: String(observed), step: '1', 'aria-label': 'Simulation time' } });
-  const play = el('button', { className: 'btn btn-primary btn-xs', text: 'Play 10×', attrs: { type: 'button' } });
-  const controls = el('div', { className: 'bf-layers' });
+  const stepBack = el('button', {
+    className: 'btn btn-secondary btn-xs',
+    text: '-5s',
+    attrs: { type: 'button', 'aria-label': 'Step back 5 seconds' },
+  });
+  const play = el('button', {
+    className: 'btn btn-primary btn-xs bf-play-btn',
+    text: 'Play 10×',
+    attrs: { type: 'button', 'aria-pressed': 'false' },
+  });
+  const stepForward = el('button', {
+    className: 'btn btn-secondary btn-xs',
+    text: '+5s',
+    attrs: { type: 'button', 'aria-label': 'Step forward 5 seconds' },
+  });
+  const inspectReadout = el('p', {
+    className: 'bf-inspect',
+    text: 'Select any unit, building, or hit on the map to inspect.',
+    attrs: { role: 'status' },
+  });
+  const sectorSummary = el('p', { className: 'bf-sectors' });
+  const controls = el('div', { className: 'bf-layers', attrs: { role: 'group', 'aria-label': 'Battlefield layers' } });
   const enabled = new Set<Layer>(['Buildings', 'Mobiles', 'Trails', 'Combat']);
   for (const layer of enabled) {
     const toggle = el('input', { attrs: { type: 'checkbox' } });
@@ -79,14 +107,24 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
     controls.append(el('label', {}, toggle, layer));
   }
 
+  overlay.addEventListener('click', (event) => {
+    const target = event.target as Element | null;
+    const inspected = target?.getAttribute?.('data-inspect')
+      ?? target?.closest?.('[data-inspect]')?.getAttribute?.('data-inspect');
+    if (inspected) inspectReadout.textContent = inspected;
+  });
+
   const sides = data.players.map((side, index) => {
     const player = game.players.find(p => p.seat === side.seat)!;
-    const color = colors[index];
+    const color = colors[index % colors.length];
+    const dash = trailDashes[index % trailDashes.length];
+    const stroke = outlineStrokes[index % outlineStrokes.length];
     const counts = el('small');
     const faction = player.faction === 'arm' ? 'Armada' : player.faction === 'cor' ? 'Cortex' :
       player.faction === 'leg' ? 'Legion' : player.faction;
+    const sideLabel = faction + ' · Seat ' + side.seat;
     const card = el('section', { className: 'bf-side' },
-      el('strong', { text: faction + ' · Seat ' + side.seat }), counts);
+      el('strong', { text: sideLabel }), counts);
     card.style.borderColor = color;
     card.style.color = color;
     const milestones = [
@@ -101,7 +139,7 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
       jump.addEventListener('click', () => { stop(); seek(Math.ceil(t)); });
       card.append(jump);
     }
-    return { side, color, counts, card };
+    return { side, color, dash, stroke, sideLabel, counts, card };
   });
 
   let timer: number | undefined;
@@ -110,9 +148,10 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
     if (timer !== undefined) window.clearInterval(timer);
     timer = undefined;
     play.textContent = 'Play 10×';
+    play.setAttribute('aria-pressed', 'false');
   }
   function seek(seconds: number) {
-    t = Math.min(observed, seconds);
+    t = Math.max(0, Math.min(observed, seconds));
     slider.value = String(t);
     slider.setAttribute('aria-valuetext', clock(t));
     readout.textContent = clock(t) + ' / ' + clock(observed);
@@ -120,49 +159,76 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
   }
   function draw() {
     const trails = svg('g', { fill: 'none', 'stroke-width': 2 * scale, opacity: .8 });
-    const units = svg('g', { stroke: '#07101c', 'stroke-width': 1.6 * scale });
+    const units = svg('g', { 'stroke-width': 1.6 * scale });
     const combat = svg('g', { fill: 'none', 'stroke-width': 2 * scale });
-    for (const { side, color, counts } of sides) {
+    const sectorCounts = { NW: 0, NE: 0, SW: 0, SE: 0 };
+    for (const { side, color, dash, stroke, sideLabel, counts } of sides) {
       const { paths, current, buildings, hits } = battlefieldFrame(side, t);
       const extractors = buildings.filter(b => b.role === 'economy.extractor').length;
       counts.textContent = extractors + (extractors === 1 ? ' extractor · ' : ' extractors · ') +
         (current ? current.mobiles.length : '—') + (current?.mobiles.length === 1 ? ' mobile' : ' mobiles');
       if (enabled.has('Trails')) {
+        const dashArray = dash ? dash.split(' ').map(v => Number(v) * scale).join(' ') : '';
         for (const path of paths) {
-          trails.append(svg('polyline', { points: path.map(p => p.x + ',' + p.z).join(' '), stroke: color }));
+          trails.append(svg('polyline', {
+            points: path.map(p => p.x + ',' + p.z).join(' '),
+            stroke: color,
+            ...(dashArray ? { 'stroke-dasharray': dashArray } : {}),
+          }));
         }
       }
       if (enabled.has('Buildings')) {
         for (const b of buildings) {
+          sectorCounts[sectorOf(b.x, b.z, width, height)]++;
           const r = scale * (b.role.startsWith('factory.') ? 9 : b.role === 'economy.extractor' ? 6 : 4);
           const transform = b.role === 'economy.extractor' ? 'rotate(45 ' + b.x + ' ' + b.z + ')' : '';
-          units.append(svg('rect', { x: b.x - r, y: b.z - r, width: r * 2, height: r * 2, transform, fill: color },
-            b.unit + ' · completed ' + clock(b.seconds)));
+          units.append(svg('rect', { x: b.x - r, y: b.z - r, width: r * 2, height: r * 2, transform, fill: color, stroke },
+            sideLabel + ' · ' + b.unit + ' · completed ' + clock(b.seconds)));
         }
       }
       if (enabled.has('Mobiles') && current) {
         for (const m of current.mobiles) {
-          units.append(svg('circle', { cx: m.x, cy: m.z, r: 4.5 * scale, fill: color }, m.unit + ' · ' + clock(current.seconds)));
+          sectorCounts[sectorOf(m.x, m.z, width, height)]++;
+          units.append(svg('circle', { cx: m.x, cy: m.z, r: 4.5 * scale, fill: color, stroke },
+            sideLabel + ' · ' + m.unit + ' · ' + clock(current.seconds)));
         }
         const c = current.commander;
-        if (c) units.append(svg('path', { transform: 'translate(' + c.x + ' ' + c.z + ') scale(' + scale + ')',
-          d: 'M0 -11 L10 9 L0 5 L-10 9 Z', fill: color, stroke: '#fff', 'stroke-width': 1 }, 'Commander'));
+        if (c) {
+          sectorCounts[sectorOf(c.x, c.z, width, height)]++;
+          units.append(svg('path', { transform: 'translate(' + c.x + ' ' + c.z + ') scale(' + scale + ')',
+            d: 'M0 -11 L10 9 L0 5 L-10 9 Z', fill: color, stroke: '#fff', 'stroke-width': 1 },
+            sideLabel + ' · Commander · ' + clock(current.seconds)));
+        }
       }
       if (enabled.has('Combat')) {
+        const combatDash = dash ? dash.split(' ').map(v => Number(v) * scale).join(' ') : '';
         for (const h of hits) {
-          combat.append(svg('circle', { cx: h.x, cy: h.z, r: (7 + Math.min(17, Math.sqrt(h.amount))) * scale,
-            stroke: color, opacity: 1 - .8 * (t - h.seconds) / 30 },
-            clock(h.seconds) + ' · ' + Math.round(h.amount) + ' damage to ' + h.target));
+          sectorCounts[sectorOf(h.x, h.z, width, height)]++;
+          combat.append(svg('circle', {
+            cx: h.x, cy: h.z, r: (7 + Math.min(17, Math.sqrt(h.amount))) * scale,
+            stroke: color, opacity: 1 - .8 * (t - h.seconds) / 30,
+            ...(combatDash ? { 'stroke-dasharray': combatDash } : {}),
+          }, sideLabel + ' · ' + clock(h.seconds) + ' · ' + Math.round(h.amount) + ' damage to ' + h.target));
         }
       }
     }
+    const activeSectors = (Object.entries(sectorCounts) as Array<[string, number]>)
+      .filter(([, count]) => count > 0)
+      .sort((a, b) => b[1] - a[1])
+      .map(([name, count]) => `${name} ${count}`);
+    sectorSummary.textContent = activeSectors.length
+      ? 'Sectors at ' + clock(t) + ': ' + activeSectors.join(' · ')
+      : 'Sectors at ' + clock(t) + ': no visible markers.';
     overlay.replaceChildren(trails, units, combat);
   }
   slider.addEventListener('input', () => { stop(); seek(Number(slider.value)); });
+  stepBack.addEventListener('click', () => { stop(); seek(t - 5); });
+  stepForward.addEventListener('click', () => { stop(); seek(t + 5); });
   play.addEventListener('click', () => {
     if (timer !== undefined) return stop();
     if (t >= observed) seek(0);
     play.textContent = 'Pause';
+    play.setAttribute('aria-pressed', 'true');
     timer = window.setInterval(() => {
       if (!host.isConnected) return stop();
       seek(t + 1);
@@ -171,9 +237,9 @@ function mount(host: HTMLElement, game: StrategyGame, data: StrategyTimeline, ba
   });
   host.replaceChildren(el('div', { className: 'bf-head' }, el('h3', { text: 'Battlefield' }), controls),
     el('div', { className: 'bf-layout' },
-      el('div', {}, board, el('div', { className: 'bf-time' }, play, slider, readout), status),
+      el('div', {}, board, el('div', { className: 'bf-time' }, stepBack, play, stepForward, slider, readout), inspectReadout, sectorSummary, status),
       el('div', { className: 'bf-rail' }, ...sides.map(s => s.card),
-        el('div', { className: 'bf-key' }, '◆ Extractor · ■ Building · ● Mobile · ▲ Commander'),
+        el('div', { className: 'bf-key' }, '■ Factory (large) · ◆ Extractor · ▪ Building · ● Mobile · ▲ Commander · ○ Combat damage'),
         el('small', { text: 'Trails join 5-second samples. Rings mark damage at the target, colored by attacker. Both show the last 30 seconds. A continuous front line cannot be inferred from these samples.' }))));
   seek(t);
   return stop;

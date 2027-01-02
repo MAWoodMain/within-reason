@@ -34,10 +34,39 @@ export function buildTelemetrySection(
       ].filter(Boolean).join(' · ') }),
     );
     if (telemetry.waves?.length) {
-      wrap.append(el('table', { className: 'admin-telemetry-table' },
-        el('thead', {}, el('tr', {}, el('th', { text: 'Wave' }), el('th', { text: 'Enemies' }))),
-        el('tbody', {}, ...telemetry.waves.map(w => el('tr', {},
-          el('td', { text: String(w.wave) }), el('td', { text: String(w.count ?? '—') }))))));
+      wrap.append(
+        el(
+          'div',
+          { className: 'admin-table-wrap' },
+          el(
+            'table',
+            { className: 'admin-telemetry-table' },
+            el('caption', { className: 'visually-hidden', text: 'Glasswake waves' }),
+            el(
+              'thead',
+              {},
+              el(
+                'tr',
+                {},
+                el('th', { text: 'Wave', attrs: { scope: 'col' } }),
+                el('th', { text: 'Enemies', attrs: { scope: 'col' } }),
+              ),
+            ),
+            el(
+              'tbody',
+              {},
+              ...telemetry.waves.map((w) =>
+                el(
+                  'tr',
+                  {},
+                  el('td', { text: String(w.wave) }),
+                  el('td', { text: String(w.count ?? '—') }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
     return wrap;
   }
@@ -89,20 +118,21 @@ export function buildTelemetrySection(
           el(
             'table',
             { className: 'admin-telemetry-table admin-td-waves-table' },
+            el('caption', { className: 'visually-hidden', text: 'TD waves' }),
             el(
               'thead',
               undefined,
               el(
                 'tr',
                 undefined,
-                el('th', { text: 'Wave' }),
-                el('th', { text: 'Domains' }),
-                el('th', { text: 'Count' }),
-                el('th', { text: 'Total HP' }),
-                el('th', { text: 'Lives' }),
-                el('th', { text: 'Leaks' }),
-                el('th', { text: 'Duration' }),
-                el('th', { text: 'Metal' }),
+                el('th', { text: 'Wave', attrs: { scope: 'col' } }),
+                el('th', { text: 'Domains', attrs: { scope: 'col' } }),
+                el('th', { text: 'Count', attrs: { scope: 'col' } }),
+                el('th', { text: 'Total HP', attrs: { scope: 'col' } }),
+                el('th', { text: 'Lives', attrs: { scope: 'col' } }),
+                el('th', { text: 'Leaks', attrs: { scope: 'col' } }),
+                el('th', { text: 'Duration', attrs: { scope: 'col' } }),
+                el('th', { text: 'Metal', attrs: { scope: 'col' } }),
               ),
             ),
             tbody,
@@ -168,22 +198,23 @@ export function buildTelemetrySection(
           el(
             'table',
             { className: 'admin-telemetry-table admin-td-towers-table' },
+            el('caption', { className: 'visually-hidden', text: 'TD towers' }),
             el(
               'thead',
               undefined,
               el(
                 'tr',
                 undefined,
-                el('th', { text: 'Tower' }),
-                el('th', { text: 'Built' }),
-                el('th', { text: 'Sold' }),
-                el('th', { text: 'Max Rank' }),
-                el('th', { text: 'Kills' }),
-                el('th', { text: 'Damage' }),
-                el('th', { text: 'Metal' }),
-                el('th', { text: 'Damage share' }),
-                el('th', { text: 'Dmg / tower / wave' }),
-                el('th', { text: 'Dmg / metal / wave' }),
+                el('th', { text: 'Tower', attrs: { scope: 'col' } }),
+                el('th', { text: 'Built', attrs: { scope: 'col' } }),
+                el('th', { text: 'Sold', attrs: { scope: 'col' } }),
+                el('th', { text: 'Max Rank', attrs: { scope: 'col' } }),
+                el('th', { text: 'Kills', attrs: { scope: 'col' } }),
+                el('th', { text: 'Damage', attrs: { scope: 'col' } }),
+                el('th', { text: 'Metal', attrs: { scope: 'col' } }),
+                el('th', { text: 'Damage share', attrs: { scope: 'col' } }),
+                el('th', { text: 'Dmg / tower / wave', attrs: { scope: 'col' } }),
+                el('th', { text: 'Dmg / metal / wave', attrs: { scope: 'col' } }),
               ),
             ),
             tbody,
@@ -254,18 +285,19 @@ export function buildTelemetrySection(
           el(
             'table',
             { className: 'admin-telemetry-table admin-moba-champions-table' },
+            el('caption', { className: 'visually-hidden', text: 'MOBA champions' }),
             el(
               'thead',
               undefined,
               el(
                 'tr',
                 undefined,
-                el('th', { text: 'Champion' }),
-                el('th', { text: 'Team' }),
-                el('th', { text: 'Lane' }),
-                el('th', { text: 'Level' }),
-                el('th', { text: 'K/D/A' }),
-                el('th', { text: 'Gold' }),
+                el('th', { text: 'Champion', attrs: { scope: 'col' } }),
+                el('th', { text: 'Team', attrs: { scope: 'col' } }),
+                el('th', { text: 'Lane', attrs: { scope: 'col' } }),
+                el('th', { text: 'Level', attrs: { scope: 'col' } }),
+                el('th', { text: 'K/D/A', attrs: { scope: 'col' } }),
+                el('th', { text: 'Gold', attrs: { scope: 'col' } }),
               ),
             ),
             tbody,

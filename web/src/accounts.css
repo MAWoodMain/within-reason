@@ -12,6 +12,9 @@
   box-shadow: 0 18px 48px #0005;
 }
 .account-panel h1 { margin: 0; font: 700 1.85rem/1.1 var(--font-display); }
+.account-intro { margin: 0; color: var(--text); font-size: .92rem; line-height: 1.5; }
+.account-status { color: #86efac; }
+.account-status:empty { display: none; }
 .account-panel .field-hint { margin: 0; line-height: 1.55; overflow-wrap: anywhere; }
 .account-panel .input, .account-panel .btn-primary { min-height: 44px; }
 .account-eyebrow { color: var(--accent); text-transform: uppercase; font: 700 .78rem var(--font-display); letter-spacing: .14em; }
@@ -19,12 +22,48 @@
 .account-error { color: #ff92a6; font-size: .9rem; }
 .account-error:empty { display: none; }
 .account-details { position: relative; }
-.account-details summary { cursor: pointer; list-style: none; }
+.account-details summary {
+  cursor: pointer;
+  list-style: none;
+  max-inline-size: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-details summary::-webkit-details-marker { display: none; }
+.account-details summary::after {
+  content: '▾';
+  content: '▾' / '';
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  font-size: 0.8em;
+  transition: transform 0.14s ease;
+}
+.account-details[open] > summary::after {
+  transform: rotate(180deg);
+}
+.account-menu-header {
+  display: grid;
+  gap: 0.15rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--border);
+}
 .account-options {
-  position: absolute; right: 0; top: calc(100% + .5rem); z-index: 12;
-  display: grid; gap: .8rem; padding: 1rem; width: min(310px, 82vw);
-  background: var(--bg-card); border: 1px solid var(--border-control);
-  box-shadow: 0 14px 30px #0008; overflow-wrap: anywhere; font-size: .9rem;
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: calc(100% + .5rem);
+  z-index: 45;
+  display: grid;
+  gap: .8rem;
+  padding: 1rem;
+  width: min(310px, calc(100vw - 1.5rem));
+  max-inline-size: calc(100vw - 1.5rem);
+  background: var(--bg-card);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius);
+  box-shadow: 0 14px 30px #0008;
+  overflow-wrap: anywhere;
+  font-size: .9rem;
 }
 .bar-username { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; align-items: end; }
 .bar-username label { display: grid; gap: .3rem; }
@@ -62,6 +101,40 @@
   color: var(--text);
 }
 .desktop-offer p { color: var(--text-muted); line-height: 1.55; margin: 0; }
+.desktop-eyebrow-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.desktop-dismiss-btn {
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  padding: 0.1rem 0.45rem;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+.desktop-unsupported-note {
+  margin-top: 0.5rem !important;
+  padding: 0.45rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(242, 169, 0, 0.45);
+  background: var(--warn-bg);
+  color: #fde68a !important;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.desktop-linux-cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 100%;
+}
+.desktop-linux-cmd .cli-pre {
+  flex: 1 1 14rem;
+  margin: 0;
+}
 .desktop-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .desktop-actions .btn { flex: 1 1 auto; flex-direction: column; gap: .22rem; min-height: 58px; padding: .7rem 1rem; }
 .desktop-file-size { font: 500 .77rem/1.2 var(--font-mono); text-transform: none; letter-spacing: 0; }
@@ -133,5 +206,13 @@ dialog.privacy-dialog::backdrop { background: #030711d9; }
 @media (max-width: 720px) {
   .room-browser-host-controls { position: relative; }
   .room-browser-host-controls .account-details { position: static; }
-  .room-browser-host-controls .account-options { left: 0; right: auto; width: min(310px, 100%); }
+  .room-browser-host-controls .account-options { inset-inline-start: 0; inset-inline-end: auto; width: min(310px, 100%); }
+  .top-bar .header-account-slot .account-options {
+    position: fixed;
+    inset-inline: 0.75rem;
+    inset-block-start: auto;
+    margin-block-start: 0.4rem;
+    width: auto;
+    max-inline-size: none;
+  }
 }

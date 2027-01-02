@@ -52,7 +52,8 @@ test('only a pre-launch join update signal gives Desktop upgrade instructions', 
     if (started) child.stdout.write('WR_STARTED\n');
     child.emit('close', code);
     await assert.rejects(result, error => {
-      assert.equal(error.message.includes('Settings → Desktop → Check now'), update);
+      assert.equal(error.message.includes('Settings → Updates & Desktop → Check now'), update);
+      assert.equal(error.message.includes('regular web browser'), update);
       assert.equal(error.message.includes('private'), false);
       return true;
     });

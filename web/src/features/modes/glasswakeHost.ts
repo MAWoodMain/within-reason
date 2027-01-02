@@ -16,7 +16,7 @@ export class GlasswakeHost {
     return { gameMode: 'glasswake' as const, title: gameModeNames.glasswake, modOptions: { ...this.glasswake } };
   }
 
-  append(form: HTMLFormElement): void {
+  append(form: HTMLElement): void {
     form.append(
       lobbyCover({
         art: 'glasswake',

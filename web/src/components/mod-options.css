@@ -86,6 +86,22 @@
   color: #86efac;
 }
 
+.preset-contents-summary {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+#chobby-preset-import-input:focus-visible + .preset-import-label {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.tweak-unsaved-badge[hidden] {
+  display: none;
+}
+
 .modoptions-filter-bar {
   display: flex;
   flex-wrap: wrap;

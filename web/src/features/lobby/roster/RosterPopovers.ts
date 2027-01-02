@@ -1,6 +1,7 @@
-import { ARMS_RACE_MAX_PLAYERS, type BarAiCatalogEntry, type CustomGameMode } from '@within-reason/shared';
+import { ARMS_RACE_MAX_PLAYERS, type BarAiCatalogEntry, type CustomGameMode, type RoomState } from '@within-reason/shared';
 import { MOBA_MAX_PLAYERS_PER_SIDE } from '../../../customLobbyLogic.js';
 import { el } from '../../../dom.js';
+import { clampPopoverToViewport, restoreFocus } from '../focusGuard.js';
 import { type RoomSlot } from '../../../rosterLogic.js';
 import { type RosterBoardProps, type RosterView } from './rosterView.js';
 import {
@@ -27,6 +28,11 @@ export class RosterPopovers {
   private addBotQty: 1 | 2 | 4 = 1;
   private addBotFeedback: { key: string; text: string } | null = null;
   private openBonusSlot: number | null = null;
+  private pendingFocusPopover = false;
+  private pendingRestoreTriggerKey: string | null = null;
+
+  private confirmingKickMemberId: string | null = null;
+  private kickConfirmTimer: ReturnType<typeof setTimeout> | null = null;
 
   private docListenersAttached = false;
 
@@ -39,12 +45,13 @@ export class RosterPopovers {
     ) {
       return;
     }
-    this.closeAllPopovers();
+    this.closeAllPopovers(false);
   };
 
   private readonly onDocKeyDown = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
-      this.closeAllPopovers();
+      e.preventDefault();
+      this.closeAllPopovers(true);
     }
   };
 
@@ -57,16 +64,44 @@ export class RosterPopovers {
     this.reRender();
   }
 
-  reset(): void {
+  private clearKickConfirm(): void {
+    this.confirmingKickMemberId = null;
+    if (this.kickConfirmTimer !== null) {
+      clearTimeout(this.kickConfirmTimer);
+      this.kickConfirmTimer = null;
+    }
+  }
+
+  resetPopoversOnly(): void {
     this.openAddBotKey = null;
     this.addBotFeedback = null;
     this.openBonusSlot = null;
+    this.pendingFocusPopover = false;
+    this.pendingRestoreTriggerKey = null;
     this.syncDocListeners();
   }
 
+  reset(): void {
+    this.resetPopoversOnly();
+    this.clearKickConfirm();
+  }
+
+  reconcileKick(state: RoomState): void {
+    if (
+      this.confirmingKickMemberId !== null &&
+      !state.members.some((m) => m.memberId === this.confirmingKickMemberId)
+    ) {
+      this.clearKickConfirm();
+    }
+  }
+
   reconcile(view: RosterView): void {
+    this.reconcileKick(view.state);
+    if (view.activeMatch || !view.isHost) {
+      this.clearKickConfirm();
+    }
     if (view.locked) {
-      this.reset();
+      this.resetPopoversOnly();
     } else if (
       this.openBonusSlot !== null &&
       !view.state.slots.some((slot) => slot.playerNum === this.openBonusSlot)
@@ -74,6 +109,85 @@ export class RosterPopovers {
       this.openBonusSlot = null;
       this.syncDocListeners();
     }
+  }
+
+  afterRender(root: HTMLElement): boolean {
+    const popover = root.querySelector?.<HTMLElement>(
+      '.add-bot-popover, .bonus-popover',
+    );
+    if (popover) {
+      clampPopoverToViewport(popover);
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => clampPopoverToViewport(popover));
+      }
+      if (this.pendingFocusPopover) {
+        this.pendingFocusPopover = false;
+        const firstFocusable = popover.querySelector?.<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled])',
+        );
+        firstFocusable?.focus?.({ preventScroll: true });
+        return true;
+      }
+    }
+    if (this.pendingRestoreTriggerKey) {
+      const key = this.pendingRestoreTriggerKey;
+      this.pendingRestoreTriggerKey = null;
+      return restoreFocus(root, { focusKey: key });
+    }
+    return false;
+  }
+
+  renderKickControl(memberId: string, displayName: string): HTMLElement {
+    if (this.confirmingKickMemberId === memberId) {
+      const confirmBtn = el('button', {
+        className: 'btn btn-danger btn-xs slot-kick-confirm-btn',
+        text: 'Confirm kick?',
+        attrs: {
+          type: 'button',
+          'aria-label': `Confirm kick ${displayName}`,
+          'data-focus-key': `roster-kick-confirm-${memberId}`,
+        },
+      });
+      confirmBtn.addEventListener('click', () => {
+        this.clearKickConfirm();
+        this.props.onKickMember?.(memberId);
+      });
+      const cancelBtn = el('button', {
+        className: 'btn btn-ghost btn-xs slot-kick-cancel-btn',
+        text: 'Cancel',
+        attrs: {
+          type: 'button',
+          'aria-label': `Cancel kick ${displayName}`,
+          'data-focus-key': `roster-kick-cancel-${memberId}`,
+        },
+      });
+      cancelBtn.addEventListener('click', () => {
+        this.clearKickConfirm();
+        this.pendingRestoreTriggerKey = `roster-kick-${memberId}`;
+        this.reRender();
+      });
+      return el('span', { className: 'inline-confirm-group' }, confirmBtn, cancelBtn);
+    }
+
+    const kickBtn = el('button', {
+      className: 'btn btn-ghost btn-xs slot-kick-btn',
+      text: 'Kick',
+      attrs: {
+        type: 'button',
+        'aria-label': `Kick ${displayName}`,
+        'data-focus-key': `roster-kick-${memberId}`,
+      },
+    });
+    kickBtn.addEventListener('click', () => {
+      this.clearKickConfirm();
+      this.confirmingKickMemberId = memberId;
+      this.kickConfirmTimer = setTimeout(() => {
+        this.clearKickConfirm();
+        this.reRender();
+      }, 10_000);
+      this.reRender();
+    });
+    return kickBtn;
   }
 
   isBonusOpen(playerNum: number): boolean {
@@ -93,11 +207,20 @@ export class RosterPopovers {
     }
   }
 
-  private closeAllPopovers(): void {
+  private closeAllPopovers(restoreTriggerFocus = false): void {
     if (this.openAddBotKey === null && this.openBonusSlot === null) {
       return;
     }
-    this.reset();
+    const triggerKey =
+      restoreTriggerFocus
+        ? this.openAddBotKey !== null
+          ? `add-bot-${this.openAddBotKey}`
+          : this.openBonusSlot !== null
+            ? `bonus-trigger-${this.openBonusSlot}`
+            : null
+        : null;
+    this.resetPopoversOnly();
+    this.pendingRestoreTriggerKey = triggerKey;
     this.reRender();
   }
 
@@ -123,6 +246,7 @@ export class RosterPopovers {
         'aria-expanded': String(isOpen),
         'aria-haspopup': 'dialog',
         'aria-label': `Add bot to ${targetLabel}`,
+        'data-focus-key': `add-bot-${key}`,
         ...(isDisabled
           ? {
               disabled: '',
@@ -143,9 +267,13 @@ export class RosterPopovers {
       if (this.openAddBotKey === key) {
         this.openAddBotKey = null;
         this.addBotFeedback = null;
+        this.pendingFocusPopover = false;
+        this.pendingRestoreTriggerKey = `add-bot-${key}`;
       } else {
         this.openAddBotKey = key;
         this.addBotFeedback = null;
+        this.pendingFocusPopover = true;
+        this.pendingRestoreTriggerKey = null;
       }
       this.syncDocListeners();
       this.reRender();
@@ -198,6 +326,8 @@ export class RosterPopovers {
       doneBtn.addEventListener('click', () => {
         this.openAddBotKey = null;
         this.addBotFeedback = null;
+        this.pendingFocusPopover = false;
+        this.pendingRestoreTriggerKey = `add-bot-${key}`;
         this.syncDocListeners();
         this.reRender();
       });
@@ -330,6 +460,7 @@ export class RosterPopovers {
               'aria-haspopup': 'dialog',
               'aria-label': `Adjust resource bonus for ${displayName} (currently +${handicap}%)`,
               title: 'Adjust Resource Bonus %',
+              'data-focus-key': `bonus-trigger-${slot.playerNum}`,
             },
           })
         : el('button', {
@@ -341,13 +472,22 @@ export class RosterPopovers {
               'aria-haspopup': 'dialog',
               'aria-label': `Add resource bonus for ${displayName}`,
               title: 'Set Resource Bonus %',
+              'data-focus-key': `bonus-trigger-${slot.playerNum}`,
             },
           });
 
     triggerBtn.addEventListener('click', () => {
       this.openAddBotKey = null;
       this.addBotFeedback = null;
-      this.openBonusSlot = isOpen ? null : slot.playerNum;
+      if (isOpen) {
+        this.openBonusSlot = null;
+        this.pendingFocusPopover = false;
+        this.pendingRestoreTriggerKey = `bonus-trigger-${slot.playerNum}`;
+      } else {
+        this.openBonusSlot = slot.playerNum;
+        this.pendingFocusPopover = true;
+        this.pendingRestoreTriggerKey = null;
+      }
       this.syncDocListeners();
       this.reRender();
     });

@@ -135,10 +135,21 @@ export class LobbyApp {
   private toastTone: 'error' | 'warning' = 'error';
 
   private brandAccentEl!: HTMLElement;
+  private primaryNavEl!: HTMLElement;
+  private navLobbiesLink!: HTMLAnchorElement;
+  private navGuideLink!: HTMLAnchorElement;
+  private navStrategiesLink!: HTMLAnchorElement;
+  private navHistoryLink!: HTMLAnchorElement;
+  private navAdminLink!: HTMLAnchorElement;
+  private headerRoomContextEl!: HTMLDivElement;
   private headerModeEl!: HTMLElement;
+  private headerRoleBadgeEl!: HTMLElement;
   private headerStatusEl!: HTMLElement;
   private headerRoomEl!: HTMLElement;
   private headerCopyLinkBtn!: HTMLButtonElement;
+  private headerAccountSlot!: HTMLDivElement;
+  private headerAccountKey = '';
+  private headerRoomExitEl!: HTMLDivElement;
   private showLightweightLauncher = false;
   private headerLauncherGroup!: HTMLDivElement;
   private headerLauncherDlBtn!: HTMLButtonElement;
@@ -153,8 +164,9 @@ export class LobbyApp {
   private liveAnnouncer!: HTMLElement;
 
   private readonly guideWindow = new GuideWindow();
-  private roomGuideLink!: HTMLAnchorElement;
   private closeGuide?: () => void;
+  private hasCompletedInitialRoute = false;
+  private lastRouteKey = '';
   private roomBrowser: RoomBrowserView | null = null;
   private timelinePicker: TimelinePicker | null = null;
   private replayPreview: ReplayPreview | null = null;
@@ -216,6 +228,59 @@ export class LobbyApp {
     }
   }
 
+  private setDocumentTitle(pageTitle: string): void {
+    document.title = `${pageTitle} · Within Reason`;
+  }
+
+  private focusMainOnRouteTransition(routeKey: string): void {
+    const changed = this.hasCompletedInitialRoute && this.lastRouteKey !== routeKey;
+    this.hasCompletedInitialRoute = true;
+    this.lastRouteKey = routeKey;
+    if (changed) {
+      this.mainEl.focus({ preventScroll: true });
+    }
+  }
+
+  private syncAccountHeader(): void {
+    const user = this.account;
+    const key = user ? `${user.id}:${user.name}:${user.admin ? '1' : '0'}:${user.can_host ? '1' : '0'}` : '';
+    if (key === this.headerAccountKey) return;
+    this.headerAccountKey = key;
+    if (user) {
+      this.headerAccountSlot.replaceChildren(accountControls(user));
+    } else {
+      clearChildren(this.headerAccountSlot);
+    }
+  }
+
+  private syncPrimaryNav(
+    activeRoute: 'lobbies' | 'guide' | 'strategies' | 'history' | 'admin' | 'room' | 'cli' | 'signed-out',
+  ): void {
+    const visible = activeRoute !== 'signed-out';
+    this.primaryNavEl.hidden = !visible;
+    this.navHistoryLink.hidden = !this.account;
+    this.navAdminLink.hidden = !this.account?.admin;
+
+    const pairs: Array<[HTMLAnchorElement, boolean]> = [
+      [this.navLobbiesLink, activeRoute === 'lobbies'],
+      [this.navGuideLink, activeRoute === 'guide'],
+      [this.navStrategiesLink, activeRoute === 'strategies'],
+      [this.navHistoryLink, activeRoute === 'history'],
+      [this.navAdminLink, activeRoute === 'admin'],
+    ];
+    for (const [link, current] of pairs) {
+      if (current) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+  }
+
+  private navigateToPath(target: string): void {
+    if (`${window.location.pathname}${window.location.hash}` !== target) {
+      window.history.pushState(null, '', target);
+    }
+    void this.handleRouteChange();
+  }
+
   private async handleRouteChange(): Promise<void> {
     if (this.destroyed) return;
     const seq = ++this.routeSeq;
@@ -226,6 +291,9 @@ export class LobbyApp {
       else this.renderAdminView();
       const status = await fetchAuthStatus().catch(() => null);
       if (!this.destroyed && seq === this.routeSeq && status) {
+        this.account = status.account;
+        this.syncAccountHeader();
+        this.syncPrimaryNav('admin');
         this.compatibility.update(status.missingDesktopFeatures);
         this.startPrivacy(status);
       }
@@ -266,21 +334,46 @@ export class LobbyApp {
     this.updateHeaderLauncherButton();
     this.headerLauncherGroup.hidden = !this.showLightweightLauncher;
     this.account = authStatus?.account;
+    this.syncAccountHeader();
     if (!authStatus || (authStatus.accountsEnabled && !this.account)) {
       this.teardownSocket();
       this.teardownPanels();
       this.session = null;
       this.roomState = null;
       this.hostAuthenticated = this.downloadsUnlocked = false;
-      this.headerRoomEl.textContent = 'Player account';
-      this.headerStatusEl.textContent = 'Signed out';
+      this.syncPrimaryNav('signed-out');
+      this.headerRoomContextEl.hidden = true;
+      this.headerRoomExitEl.hidden = true;
       this.headerModeEl.hidden = this.headerCopyLinkBtn.hidden = true;
+      this.headerRoleBadgeEl.hidden = true;
+      this.headerStatusEl.hidden = true;
       this.headerLeaveBtn.hidden = this.headerCloseLobbyBtn.hidden = true;
       if (!authStatus) {
-        const retry = el('button', { className: 'btn btn-secondary', text: 'Retry sign-in check' });
+        this.setDocumentTitle('Connection Error');
+        const retry = el('button', {
+          className: 'btn btn-primary',
+          text: 'Retry sign-in check',
+          attrs: { type: 'button' },
+        });
         retry.onclick = () => void this.handleRouteChange();
-        this.mainEl.replaceChildren(retry);
+        this.mainEl.replaceChildren(
+          el('div', { className: 'account-page' },
+            el('section', { className: 'panel account-panel' },
+              el('span', { className: 'account-eyebrow', text: 'Connection error' }),
+              el('h1', { text: 'Unable to check sign-in status' }),
+              el('div', {
+                className: 'alert-banner is-error',
+                text: 'Could not reach the Within Reason server. Check your connection and try again.',
+                attrs: { role: 'alert' },
+              }),
+              retry,
+            ),
+          ),
+        );
+        this.focusMainOnRouteTransition('auth-error');
       } else {
+        this.setDocumentTitle('Sign In');
+        this.focusMainOnRouteTransition('sign-in');
         renderSignIn(this.mainEl, !!inviteRoomId, authStatus.privacy);
       }
       return;
@@ -293,13 +386,17 @@ export class LobbyApp {
     if (!inviteRoomId) {
       if (this.account && window.location.pathname === '/cli') {
         this.prepareBrowser(null);
-        this.headerRoomEl.textContent = 'CLI access';
+        this.syncPrimaryNav('cli');
+        this.setDocumentTitle('CLI Access');
         this.mainEl.append(new Agents('cli', this.account).root);
+        this.focusMainOnRouteTransition('cli');
       } else if (/^#guide(?:\/|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
-        this.headerRoomEl.textContent = 'Field guide';
+        this.syncPrimaryNav('guide');
+        this.setDocumentTitle('Field Guide');
         const host = el('section', { className: 'atlas', text: 'Loading field guide…' });
         this.mainEl.append(host);
+        this.focusMainOnRouteTransition('guide');
         try {
           const { openGuide } = await import('./atlas/guide.js');
           if (this.isStaleLobbyRoute(seq)) return;
@@ -309,9 +406,11 @@ export class LobbyApp {
         }
       } else if (/^#strategies(?:[?]|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
-        this.headerRoomEl.textContent = 'Strategy library';
+        this.syncPrimaryNav('strategies');
+        this.setDocumentTitle('Strategy Library');
         const host = el('section', { className: 'strategy-library', text: 'Loading strategy library…' });
         this.mainEl.append(host);
+        this.focusMainOnRouteTransition('strategies');
         try {
           const { renderStrategyLibrary } = await import('./components/StrategyLibrary.js');
           if (this.isStaleLobbyRoute(seq)) return;
@@ -321,9 +420,11 @@ export class LobbyApp {
         }
       } else if (this.account && /^#history(?:[/?]|$)/.test(window.location.hash)) {
         this.prepareBrowser(null);
-        this.headerRoomEl.textContent = 'Match history';
+        this.syncPrimaryNav('history');
+        this.setDocumentTitle('Match History');
         const host = el('section', { className: 'history' });
         this.mainEl.append(host);
+        this.focusMainOnRouteTransition('history');
         void renderHistory(host, window.location.hash);
       } else {
         this.renderRoomBrowserView(null);
@@ -393,15 +494,22 @@ export class LobbyApp {
 
     this.headerRoomEl = el('span', {
       className: 'header-room-pill',
-      text: 'No active room',
+      text: '',
     });
-    this.roomGuideLink = el('a', {
-      className: 'btn btn-secondary btn-xs room-guide-link',
-      text: 'Field guide ↗',
-      attrs: { href: '/#guide', target: '_blank', rel: 'noopener', title: 'Open the Field guide without leaving this room' },
+
+    this.headerRoleBadgeEl = el('span', {
+      className: 'role-tag header-role-badge',
+      text: '',
     });
-    this.roomGuideLink.hidden = true;
-    this.roomGuideLink.addEventListener('click', this.guideWindow.open);
+    this.headerRoleBadgeEl.hidden = true;
+
+    this.headerStatusEl = el('span', {
+      className: 'header-ws-pill tone-idle',
+      text: 'Lobby Ready',
+      attrs: { role: 'status', 'aria-live': 'polite' },
+    });
+    this.headerStatusEl.hidden = true;
+
     this.headerCopyLinkBtn = el('button', {
       className: 'btn btn-secondary btn-xs header-copy-link-btn',
       text: 'Copy Link',
@@ -417,14 +525,16 @@ export class LobbyApp {
 
     const headerRoomGroup = el('div', { className: 'header-room-group' },
       this.headerRoomEl,
-      this.headerCopyLinkBtn,
+      this.headerRoleBadgeEl,
     );
 
-    this.headerStatusEl = el('span', {
-      className: 'header-ws-pill tone-idle',
-      text: 'Lobby Ready',
-      attrs: { role: 'status', 'aria-live': 'polite' },
-    });
+    this.headerRoomContextEl = el('div', { className: 'header-room-context' },
+      this.headerModeEl,
+      headerRoomGroup,
+      this.headerStatusEl,
+      this.headerCopyLinkBtn,
+    );
+    this.headerRoomContextEl.hidden = true;
 
     const platform = detectLauncherPlatform();
     this.headerLauncherDlBtn = el('button', {
@@ -490,39 +600,102 @@ export class LobbyApp {
       void this.handleLeaveRoom();
     });
 
+    this.headerRoomExitEl = el('div', { className: 'header-room-exit' },
+      this.headerLeaveBtn,
+      this.headerCloseLobbyBtn,
+    );
+    this.headerRoomExitEl.hidden = true;
+
+    this.headerAccountSlot = el('div', { className: 'header-account-slot' });
+
     const emblem = el('span', {
       className: 'brand-emblem',
       attrs: { 'aria-hidden': 'true' },
     });
     emblem.append(buildBarInsignia());
 
+    const bindClientNav = (link: HTMLAnchorElement, target: string) => {
+      link.addEventListener('click', (event) => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1) return;
+        event.preventDefault();
+        this.navigateToPath(target);
+      });
+    };
+
     const brandBlock = el(
-      'div',
+      'a',
       {
         className: 'brand-block',
-        attrs: { title: 'Back to Lobby Browser' },
+        attrs: { href: '/', title: 'Back to Active Lobbies' },
       },
       emblem,
-      el('h1', { className: 'brand-title' }, 'WITHIN ', this.brandAccentEl),
+      el('span', { className: 'brand-title' }, 'WITHIN ', this.brandAccentEl),
     );
-    brandBlock.addEventListener('click', () => {
-      if (this.session) {
-        window.history.pushState(null, '', '/');
-        void this.handleRouteChange();
-      }
+    bindClientNav(brandBlock, '/');
+
+    this.navLobbiesLink = el('a', {
+      className: 'primary-nav-link',
+      text: 'Lobbies',
+      attrs: { href: '/' },
     });
+    bindClientNav(this.navLobbiesLink, '/');
+
+    this.navGuideLink = el('a', {
+      className: 'primary-nav-link',
+      text: 'Field Guide ↗',
+      attrs: {
+        href: '/#guide',
+        target: '_blank',
+        rel: 'noopener',
+        title: 'Open the Field Guide in a separate window',
+      },
+    });
+    this.navGuideLink.addEventListener('click', this.guideWindow.open);
+
+    this.navStrategiesLink = el('a', {
+      className: 'primary-nav-link',
+      text: 'Strategy Library',
+      attrs: { href: '/#strategies' },
+    });
+    bindClientNav(this.navStrategiesLink, '/#strategies');
+
+    this.navHistoryLink = el('a', {
+      className: 'primary-nav-link',
+      text: 'Match History',
+      attrs: { href: '/#history' },
+    });
+    this.navHistoryLink.hidden = true;
+    bindClientNav(this.navHistoryLink, '/#history');
+
+    this.navAdminLink = el('a', {
+      className: 'primary-nav-link',
+      text: 'Admin',
+      attrs: { href: '/#admin' },
+    });
+    this.navAdminLink.hidden = true;
+    bindClientNav(this.navAdminLink, '/#admin');
+
+    this.primaryNavEl = el(
+      'nav',
+      { className: 'primary-nav', attrs: { 'aria-label': 'Primary' } },
+      this.navLobbiesLink,
+      this.navGuideLink,
+      this.navStrategiesLink,
+      this.navHistoryLink,
+      this.navAdminLink,
+    );
 
     const header = el('header', { className: 'top-bar' },
-      brandBlock,
+      el('div', { className: 'top-bar-leading' },
+        brandBlock,
+        this.primaryNavEl,
+      ),
       el('div', { className: 'header-pills' },
-        this.headerModeEl,
-        headerRoomGroup,
-        this.roomGuideLink,
-        this.headerStatusEl,
+        this.headerRoomContextEl,
         this.privacyHeader,
         this.headerLauncherGroup,
-        this.headerCloseLobbyBtn,
-        this.headerLeaveBtn,
+        this.headerAccountSlot,
+        this.headerRoomExitEl,
       ),
     );
 
@@ -567,7 +740,6 @@ export class LobbyApp {
     this.headerLeaveBtn.disabled = false;
     this.toastMessage = '';
     this.renderToast();
-    this.roomGuideLink.hidden = true;
     this.guideWindow.destroyPanel();
     this.closeGuide?.();
     this.closeGuide = undefined;
@@ -605,13 +777,16 @@ export class LobbyApp {
     this.liveIsHost = false;
     this.liveIsEditor = false;
     this.brandAccentEl.textContent = 'REASON';
+    this.syncPrimaryNav('admin');
+    this.setDocumentTitle('Admin Portal');
+    this.headerRoomContextEl.hidden = true;
+    this.headerRoomExitEl.hidden = true;
     this.headerModeEl.hidden = true;
-    this.headerRoomEl.textContent = 'Admin Portal';
+    this.headerRoleBadgeEl.hidden = true;
+    this.headerStatusEl.hidden = true;
     this.headerCopyLinkBtn.hidden = true;
     this.headerCloseLobbyBtn.hidden = true;
     this.headerLeaveBtn.hidden = true;
-    this.headerStatusEl.className = 'header-ws-pill tone-idle';
-    this.headerStatusEl.textContent = 'Admin';
     this.resetCopyLinkButton();
 
     clearChildren(this.mainEl);
@@ -620,6 +795,7 @@ export class LobbyApp {
         this.navigateBackFromAdmin();
       },
     });
+    this.focusMainOnRouteTransition('admin');
     void this.adminPortal.init();
   }
 
@@ -642,10 +818,14 @@ export class LobbyApp {
     this.liveIsHost = false;
     this.liveIsEditor = false;
     this.brandAccentEl.textContent = 'REASON';
+    this.headerRoomContextEl.hidden = true;
+    this.headerRoomExitEl.hidden = true;
     this.headerModeEl.hidden = true;
+    this.headerRoleBadgeEl.hidden = true;
+    this.headerStatusEl.hidden = true;
     this.headerRoomEl.textContent = deepLinkRoomId
       ? `Joining: ${deepLinkRoomId}`
-      : 'Lobby Browser';
+      : '';
     this.headerCopyLinkBtn.hidden = true;
     this.headerCloseLobbyBtn.hidden = true;
     this.headerLeaveBtn.hidden = true;
@@ -662,6 +842,9 @@ export class LobbyApp {
     },
   ): void {
     this.prepareBrowser(deepLinkRoomId);
+    this.syncPrimaryNav('lobbies');
+    this.setDocumentTitle('Active Lobbies');
+    this.focusMainOnRouteTransition('lobbies');
     const browserHost = el('div', { className: 'room-browser-container' });
     this.mainEl.append(browserHost);
 
@@ -670,6 +853,7 @@ export class LobbyApp {
       onOpenGuide: this.guideWindow.open,
       showLightweightLauncher: this.showLightweightLauncher,
       account: this.account,
+      accountInHeader: Boolean(this.account),
       initialHostAuthenticated: this.hostAuthenticated,
       initialNotice: options?.initialNotice,
       initialDeepLinkRoomId: deepLinkRoomId,
@@ -683,7 +867,6 @@ export class LobbyApp {
         if (window.location.pathname !== '/') {
           window.history.replaceState(null, '', '/');
         }
-        this.headerRoomEl.textContent = 'Lobby Browser';
       },
       onEnterRoom: (session, initialState) => {
         if (this.roomBrowser !== browser || this.isStaleLobbyRoute(route)) return;
@@ -714,8 +897,13 @@ export class LobbyApp {
       window.history.replaceState(null, '', targetPath);
     }
 
-    this.headerRoomEl.textContent =
-      initialState.title || `ROOM ${hydratedSession.roomId}`;
+    const roomTitle = initialState.title || `ROOM ${hydratedSession.roomId}`;
+    this.syncPrimaryNav('room');
+    this.setDocumentTitle(roomTitle);
+    this.headerRoomContextEl.hidden = false;
+    this.headerRoomExitEl.hidden = false;
+    this.headerStatusEl.hidden = false;
+    this.headerRoomEl.textContent = roomTitle;
     this.headerRoomEl.setAttribute('title', `Room ID: ${hydratedSession.roomId}`);
     this.headerCopyLinkBtn.hidden = false;
     this.headerLeaveBtn.hidden = false;
@@ -723,6 +911,7 @@ export class LobbyApp {
     this.updateModeBranding(initialState.mode, initialState);
     this.buildLobbyWorkspace(initialState.mode);
     this.renderLobbyState();
+    this.focusMainOnRouteTransition(`room:${hydratedSession.roomId}`);
 
     this.socket = new RoomSocketClient(hydratedSession.roomId, hydratedSession.token, {
       onPending: actions => {
@@ -768,8 +957,9 @@ export class LobbyApp {
         const modeChanged = this.workspaceMode !== nextState.mode ||
           this.roomState?.customLobby?.gameMode !== nextState.customLobby?.gameMode;
         this.roomState = nextState;
-        this.headerRoomEl.textContent =
-          nextState.title || `ROOM ${hydratedSession.roomId}`;
+        const nextRoomTitle = nextState.title || `ROOM ${hydratedSession.roomId}`;
+        this.headerRoomEl.textContent = nextRoomTitle;
+        this.setDocumentTitle(nextRoomTitle);
         this.updateModeBranding(nextState.mode, nextState);
         if (modeChanged) {
           this.buildLobbyWorkspace(nextState.mode);
@@ -917,7 +1107,6 @@ export class LobbyApp {
 
   private buildLobbyWorkspace(mode: RoomMode): void {
     this.teardownPanels();
-    this.roomGuideLink.hidden = false;
     this.workspaceMode = mode;
     clearChildren(this.mainEl);
 
@@ -1087,6 +1276,15 @@ export class LobbyApp {
     this.liveIsHost = isHost;
     this.liveIsEditor = isEditor;
 
+    this.headerRoomContextEl.hidden = false;
+    this.headerRoomExitEl.hidden = false;
+    this.headerRoleBadgeEl.hidden = false;
+    this.headerRoleBadgeEl.textContent = isHost ? 'Host' : isEditor ? 'Editor' : 'Player';
+    this.headerRoleBadgeEl.className = isHost
+      ? 'role-tag is-editor header-role-badge'
+      : isEditor
+        ? 'role-tag is-you header-role-badge'
+        : 'role-tag header-role-badge';
     this.headerLeaveBtn.hidden = false;
     this.headerCloseLobbyBtn.hidden = !isHost;
     if (!isHost || !isMatchStatusActive(this.roomState.matchStatus)) {
@@ -1402,6 +1600,13 @@ export class LobbyApp {
       this.closeLauncherHelpModal();
     });
 
+    const titleEl = el('h2', {
+      className: 'panel-title',
+      text: !this.showLightweightLauncher ? 'Opening a game from your browser'
+        : hasDesktopDownloads() ? 'Downloads & setup' : 'Within Reason Launcher',
+      attrs: { id: 'launcher-help-modal-title', tabindex: '-1' },
+    });
+
     const dialog = el(
       'div',
       {
@@ -1410,12 +1615,7 @@ export class LobbyApp {
       el(
         'div',
         { className: 'launcher-help-modal-header' },
-        el('h2', {
-          className: 'panel-title',
-          text: !this.showLightweightLauncher ? 'Opening a game from your browser'
-            : hasDesktopDownloads() ? 'Downloads & setup' : 'Within Reason Launcher',
-          attrs: { id: 'launcher-help-modal-title' },
-        }),
+        titleEl,
         closeBtn,
       ),
       buildLauncherHelpModalBody({
@@ -1427,7 +1627,7 @@ export class LobbyApp {
 
     overlay.append(dialog);
     this.disposeLauncherModal = openModal(overlay, { onCancel: () => this.closeLauncherHelpModal() });
-    closeBtn.focus();
+    titleEl.focus({ preventScroll: true });
   }
 
   private closeLauncherHelpModal(): void {
@@ -1457,7 +1657,11 @@ export class LobbyApp {
 
     const deadline = Date.now() + remainingMs;
     const countdown = el('strong', { attrs: { role: 'timer' } });
-    const stay = el('button', { className: 'btn btn-primary', text: 'I’m still here' });
+    const stay = el('button', {
+      className: 'btn btn-primary',
+      text: 'I’m still here',
+      attrs: { type: 'button' },
+    });
     const dialog = el('dialog', {
       className: 'afk-warning',
       attrs: { 'aria-labelledby': 'afk-title', 'aria-describedby': 'afk-detail' },
@@ -1467,24 +1671,27 @@ export class LobbyApp {
         'This lobby will close in ', countdown, ' due to inactivity. Anyone can keep it open for another 30 minutes.'),
       stay,
     );
-    const confirm = () => this.socket?.send({ type: 'lobby_activity' });
+    const confirm = () => {
+      if (stay.disabled) return;
+      stay.disabled = true;
+      stay.setAttribute('aria-busy', 'true');
+      stay.textContent = 'Keeping lobby open…';
+      this.socket?.send({ type: 'lobby_activity' });
+    };
     stay.addEventListener('click', confirm);
-    dialog.addEventListener('cancel', (event) => {
-      event.preventDefault();
-      confirm();
-    });
     const update = () => {
       const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       countdown.textContent = Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
     };
     update();
-    document.body.append(dialog);
-    dialog.showModal();
+    const dispose = openModal(dialog, {
+      panelOnly: true,
+      onCancel: () => confirm(),
+    });
     const timer = window.setInterval(update, 1000);
     this.dismissAfkWarning = () => {
       window.clearInterval(timer);
-      dialog.close();
-      dialog.remove();
+      dispose(true);
       this.dismissAfkWarning = undefined;
     };
   }
@@ -1602,14 +1809,12 @@ export class LobbyApp {
     this.toastMessage = message;
     this.toastTone = 'error';
     this.renderToast();
-    this.liveAnnouncer.textContent = message;
   }
 
   private showToastWarning(message: string): void {
     this.toastMessage = message;
     this.toastTone = 'warning';
     this.renderToast();
-    this.liveAnnouncer.textContent = message;
   }
 
   private renderToast(): void {

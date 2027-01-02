@@ -4,6 +4,21 @@ const fs = require('node:fs');
 const { run } = require('./launcher.cjs');
 const { managedPath } = require('./install.cjs');
 
+function engineSourceName(dataPath) {
+  const normalized = String(dataPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
+  const lower = normalized.toLowerCase();
+  if (lower.includes('info.beyondallreason.bar') || lower.includes('/flatpak/')) return 'BAR Flatpak';
+  if (lower.includes('beyond all reason') || lower.includes('beyond-all-reason')) return 'BAR';
+  const parts = normalized.split('/').filter(Boolean);
+  const last = parts.at(-1);
+  if (last && last.toLowerCase() === 'data' && parts.length >= 2) return parts.at(-2);
+  return last || dataPath;
+}
+
+function formatEngineLabel(dataPath, version) {
+  return `Recoil ${version} — ${engineSourceName(dataPath)}`;
+}
+
 // Keep a desktop-only preference. Legacy launcher settings are discovery hints.
 function engineLibrary(binary, userData) {
   const root = path.join(userData,'managed');
@@ -24,10 +39,18 @@ function engineLibrary(binary, userData) {
   }
   function status() {
     const current = choice.managed ? null : active();
+    const engineEntries = existing.map(({ data, version }) => ({
+      version,
+      data,
+      source: engineSourceName(data),
+      label: formatEngineLabel(data, version),
+      path: path.join(data, 'engine', 'recoil_' + version),
+    }));
     return {
       managed: Boolean(managedPath(root)), selected: Boolean(choice.managed),
       sources: [...new Set(existing.map(e => e.data))],
-      engines: existing.map(({data,version}) => path.join(data,'engine','recoil_' + version)),
+      engines: engineEntries.map(entry => entry.path),
+      engineEntries,
       index: current ? existing.indexOf(current) : -1
     };
   }
@@ -50,4 +73,4 @@ function engineLibrary(binary, userData) {
   }
   return {root, active, status, scan, select};
 }
-module.exports = { engineLibrary };
+module.exports = { engineLibrary, engineSourceName, formatEngineLabel };

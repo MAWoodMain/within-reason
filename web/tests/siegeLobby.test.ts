@@ -188,10 +188,15 @@ describe('Hell Raptors lobby', () => {
       panel.render(canEdit ? { ...room, matchStatus: 'LIVE' } : room, canEdit, canEdit);
       expect(control(root, 'siege_queens').value).toBe('9');
       expect(root.querySelector('.siege-reset')).toBeNull();
-      expect(findNodes(root, (n) => !!n.attrs['data-siege-preset'])).toHaveLength(0);
+      expect(collectAllText(root)).toContain('Read only');
+      const presets = findNodes(root, (n) => !!n.attrs['data-siege-preset']);
+      expect(presets).toHaveLength(SIEGE_PRESETS.length);
+      for (const preset of presets) expect(preset.attrs.disabled).toBeDefined();
       for (const input of findNodes(root, (n) => ['INPUT', 'SELECT'].includes(n.tagName))) {
         expect(input.attrs.disabled).toBeDefined();
       }
+      expect(findNodes(root, (n) => n.tagName === 'H3' && n.classList.contains('siege-title')).length).toBeGreaterThanOrEqual(3);
+      expect(control(root, 'siege_economy').attrs['aria-describedby']).toBe('siege-economy-help');
     }
     panel.destroy();
   });

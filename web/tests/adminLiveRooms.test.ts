@@ -168,9 +168,9 @@ describe('Live lobbies', () => {
     expect(liveText).toContain('2'); // waiting room count
     expect(liveText).toContain('16');
     expect(liveText).toContain('1.42');
-    expect(liveText).toContain('12.0 GB / 32.0 GB');
-    expect(liveText).toContain('256.0 MB');
-    expect(liveText).toContain('64.0 MB');
+    expect(liveText).toContain('12.0 GiB / 32.0 GiB');
+    expect(liveText).toContain('256.0 MiB');
+    expect(liveText).toContain('64.0 MiB');
 
     const rows = liveSection!.querySelectorAll('.admin-live-room-row');
     expect(rows).toHaveLength(4);
@@ -542,6 +542,80 @@ describe('Live lobbies', () => {
       portal.destroy();
       await vi.advanceTimersByTimeAsync(30_000);
       expect(roomsFetchCount).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('updates only the live lobbies slot on 10s polls without wiping archive inputs or closing mobile nav', async () => {
+    vi.useFakeTimers();
+    try {
+      const { root } = createFakeDom();
+      let roomCount = 1;
+      globalThis.fetch = vi.fn<typeof fetch>(async (url) => {
+        const u = String(url);
+        if (u === '/api/admin/auth/status') {
+          return Response.json({ configured: true, authenticated: true });
+        }
+        if (u === '/api/admin/rooms') {
+          const rooms = Array.from({ length: roomCount }, (_, idx) => ({
+            roomId: `room-${idx + 1}`,
+            title: `Lobby ${idx + 1}`,
+            mode: 'custom' as const,
+            gameMode: 'td' as const,
+            mapName: 'Full Metal Plate 1.7',
+            hostName: 'Alice',
+            humanPlayerCount: 2,
+            connectedCount: 2,
+            hasPasscode: false,
+            matchStatus: 'LIVE' as const,
+            assignedPort: 8452 + idx,
+            matchStartedAt: '2026-12-20T12:00:00.000Z',
+            durationSeconds: 120,
+            processCount: 1,
+            createdAt: '2026-12-20T11:55:00.000Z',
+            idleSince: null,
+          }));
+          return Response.json({
+            capacity: { total: 5, inUse: rooms.length, available: 5 - rooms.length, basePort: 8452, maxPort: 8456 },
+            system: { cpuCount: 8, loadAvg1m: 0.5, totalMemBytes: 16 * 1024 ** 3, freeMemBytes: 8 * 1024 ** 3, processRssBytes: 128 * 1024 ** 2, replayBufferBytes: 0 },
+            rooms,
+          });
+        }
+        if (u === '/api/admin/storage') {
+          return Response.json({ archiveDir: '/tmp/a', usedBytes: 100, maxBytes: 1024, usageRatio: 0.1, matchCount: 0, pinnedCount: 0, pinnedBytes: 0, pinnedWarning: false });
+        }
+        if (u.startsWith('/api/admin/matches?')) {
+          return Response.json({ matches: [], total: 0, limit: 50, offset: 0 });
+        }
+        if (u.startsWith('/api/admin/analytics/summary')) {
+          return Response.json({ mode: 'all', days: 14, matchCount: 0, completedCount: 0, avgDurationSec: 0, reportCategoryCounts: {}, matchesWithErrors: 0, interviewCount: 0, avgFunRating: null, difficultyCounts: { too_easy: 0, just_right: 0, too_hard: 0 } });
+        }
+        return Response.json({}, { status: 503 });
+      });
+
+      const portal = new AdminPortal(root);
+      await portal.init();
+      const rootNode = root as unknown as FakeNode;
+
+      // Open mobile nav drawer and capture the archive filter input DOM node reference
+      const menuBtn = rootNode.querySelector('.admin-menu')!;
+      menuBtn.click();
+      expect(menuBtn.attrs['aria-expanded']).toBe('true');
+      const mapInputBefore = rootNode.querySelector('.admin-filter-map')!;
+      mapInputBefore.value = 'Comet';
+
+      // Trigger 10s background poll with updated lobby count
+      roomCount = 2;
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      // The archive input node is the EXACT same DOM node (not remounted!) and mobile nav stayed open
+      expect(rootNode.querySelector('.admin-filter-map')).toBe(mapInputBefore);
+      expect(rootNode.querySelector('.admin-filter-map')?.value).toBe('Comet');
+      expect(rootNode.querySelector('.admin-menu')?.attrs['aria-expanded']).toBe('true');
+      expect(collectText(rootNode.querySelector('.admin-live-lobbies-panel')!)).toContain('Live Lobbies (2)');
+
+      portal.destroy();
     } finally {
       vi.useRealTimers();
     }

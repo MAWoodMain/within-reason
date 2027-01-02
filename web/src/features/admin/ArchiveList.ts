@@ -11,6 +11,7 @@ import { el } from '../../dom.js';
 import { shortModeName } from '../../gameModes.js';
 import { formatDurationShort } from '../../components/PostGameInterview.js';
 import { formatDateCompact, formatModeBadge, formatMatchOutcome } from './format.js';
+import { buildErrorAlert } from './confirmModal.js';
 
 export class ArchiveList {
   constructor(
@@ -18,6 +19,7 @@ export class ArchiveList {
     private readonly selectMatch: (matchId: string) => Promise<void>,
     private readonly togglePin: (meta: MatchArchiveMeta) => Promise<void>,
     private readonly handleDeleteMatch: (matchId: string) => Promise<void>,
+    private readonly onCancelDelete?: () => void,
   ) {}
 
   private matches: MatchArchiveMeta[] = [];
@@ -34,6 +36,26 @@ export class ArchiveList {
   private readonly limit = 50;
 
   pendingDeleteMatchId: string | null = null;
+
+  get hasActiveFilters(): boolean {
+    return Boolean(
+      this.filterMode ||
+        this.filterHasReports ||
+        this.filterHasErrors ||
+        this.filterPinned ||
+        this.filterMap.trim(),
+    );
+  }
+
+  clearFilters(): void {
+    this.filterMode = '';
+    this.filterMap = '';
+    this.filterHasReports = false;
+    this.filterHasErrors = false;
+    this.filterPinned = false;
+    this.offset = 0;
+    void this.refreshDashboard();
+  }
 
   reset(): void {
     this.matches = [];
@@ -202,6 +224,17 @@ export class ArchiveList {
       void this.refreshDashboard();
     });
 
+    const clearFiltersBtn = this.hasActiveFilters
+      ? el('button', {
+          className: 'btn btn-ghost btn-sm admin-clear-filters-btn',
+          text: 'Clear filters',
+          attrs: { type: 'button' },
+        })
+      : null;
+    clearFiltersBtn?.addEventListener('click', () => {
+      this.clearFilters();
+    });
+
     const toolbar = el(
       'div',
       { className: 'admin-filter-bar' },
@@ -211,6 +244,7 @@ export class ArchiveList {
       pinnedToggle,
       mapInput,
       refreshBtn,
+      clearFiltersBtn,
     );
 
     const panel = el(
@@ -229,23 +263,40 @@ export class ArchiveList {
 
     if (this.listError) {
       panel.append(
-        el('div', {
-          className: 'alert-banner admin-list-error',
-          text: this.listError,
-          attrs: { role: 'alert' },
-        }),
+        buildErrorAlert(
+          this.listError,
+          () => void this.refreshDashboard(),
+          'admin-list-error',
+        ),
       );
     }
 
     if (this.matches.length === 0) {
-      panel.append(
-        el('p', {
-          className: 'field-hint admin-empty-matches',
-          text: this.listLoading
-            ? 'Loading archived matches…'
-            : 'No matches match the current filters.',
-        }),
-      );
+      if (!this.listError) {
+        const emptyMessage = this.listLoading
+          ? 'Loading archived matches…'
+          : this.hasActiveFilters
+            ? 'No matches match the current filters.'
+            : 'No matches archived yet. Completed matches appear here automatically.';
+        const emptyWrap = el(
+          'div',
+          { className: 'admin-empty-state' },
+          el('p', {
+            className: 'field-hint admin-empty-matches',
+            text: emptyMessage,
+          }),
+        );
+        if (!this.listLoading && this.hasActiveFilters) {
+          const resetBtn = el('button', {
+            className: 'btn btn-secondary btn-xs admin-empty-clear-btn',
+            text: 'Clear filters',
+            attrs: { type: 'button' },
+          });
+          resetBtn.addEventListener('click', () => this.clearFilters());
+          emptyWrap.append(resetBtn);
+        }
+        panel.append(emptyWrap);
+      }
       if (this.matchesTotal > this.limit || this.offset > 0) {
         panel.append(this.buildPaginationBar());
       }
@@ -263,6 +314,32 @@ export class ArchiveList {
         void this.selectMatch(meta.matchId);
       });
 
+      const selectBtn = el('button', {
+        className: 'admin-match-select-btn',
+        text: meta.mapName,
+        attrs: {
+          type: 'button',
+          'data-match-select-id': meta.matchId,
+          ...(isSelected ? { 'aria-current': 'true' } : {}),
+        },
+      });
+      selectBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void this.selectMatch(meta.matchId);
+      });
+
+      const mapCell = el(
+        'td',
+        undefined,
+        el('div', { className: 'admin-cell-main' }, selectBtn),
+        meta.tags && meta.tags.length > 0
+          ? el('div', {
+              className: 'admin-cell-sub',
+              text: meta.tags.join(', '),
+            })
+          : null,
+      );
+
       const modeCell = el(
         'td',
         undefined,
@@ -270,18 +347,6 @@ export class ArchiveList {
           className: `admin-mode-badge mode-${meta.gameMode}`,
           text: formatModeBadge(meta.gameMode),
         }),
-      );
-
-      const mapCell = el(
-        'td',
-        undefined,
-        el('div', { className: 'admin-cell-main', text: meta.mapName }),
-        meta.tags && meta.tags.length > 0
-          ? el('div', {
-              className: 'admin-cell-sub',
-              text: meta.tags.join(', '),
-            })
-          : null,
       );
 
       const dateCell = el(
@@ -347,6 +412,7 @@ export class ArchiveList {
         attrs: {
           type: 'button',
           'aria-pressed': meta.pinned ? 'true' : 'false',
+          'aria-label': `${meta.pinned ? 'Unpin' : 'Pin'} match ${meta.mapName}`,
         },
       });
       pinBtn.addEventListener('click', (e) => {
@@ -360,6 +426,7 @@ export class ArchiveList {
         attrs: {
           href: getAdminMatchBundleUrl(meta.matchId),
           download: `${meta.matchId}-bundle.zip`,
+          'aria-label': `Download zip bundle for ${meta.mapName}`,
         },
       });
       zipLink.addEventListener('click', (e) => e.stopPropagation());
@@ -372,6 +439,7 @@ export class ArchiveList {
           attrs: {
             href: getAdminMatchReplayUrl(meta.matchId),
             download: `${meta.matchId}.sdfz`,
+            'aria-label': `Download replay for ${meta.mapName}`,
           },
         });
         replayLink.addEventListener('click', (e) => e.stopPropagation());
@@ -381,12 +449,42 @@ export class ArchiveList {
       const deleteBtn = el('button', {
         className: `btn btn-xs ${isConfirmDelete ? 'btn-danger' : 'btn-ghost'} admin-delete-btn`,
         text: isConfirmDelete ? 'Confirm Delete?' : 'Delete',
-        attrs: { type: 'button' },
+        attrs: {
+          type: 'button',
+          'aria-label': isConfirmDelete
+            ? `Confirm deleting ${meta.pinned ? 'pinned ' : ''}match ${meta.mapName}`
+            : `Delete match ${meta.mapName}`,
+        },
       });
       deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         void this.handleDeleteMatch(meta.matchId);
       });
+
+      let cancelDeleteBtn: HTMLButtonElement | null = null;
+      let pinnedDeleteWarn: HTMLSpanElement | null = null;
+      if (isConfirmDelete) {
+        cancelDeleteBtn = el('button', {
+          className: 'btn btn-ghost btn-xs admin-delete-cancel-btn',
+          text: 'Cancel',
+          attrs: {
+            type: 'button',
+            'aria-label': `Cancel deleting match ${meta.mapName}`,
+          },
+        });
+        cancelDeleteBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          this.pendingDeleteMatchId = null;
+          this.onCancelDelete?.();
+        });
+        if (meta.pinned) {
+          pinnedDeleteWarn = el('span', {
+            className: 'admin-error-badge admin-pinned-delete-warning',
+            text: 'Pinned match!',
+            attrs: { role: 'alert' },
+          });
+        }
+      }
 
       const actionsCell = el(
         'td',
@@ -395,11 +493,13 @@ export class ArchiveList {
         replayLink,
         zipLink,
         deleteBtn,
+        cancelDeleteBtn,
+        pinnedDeleteWarn,
       );
 
       tr.append(
-        modeCell,
         mapCell,
+        modeCell,
         dateCell,
         outcomeCell,
         reportsCell,
@@ -412,19 +512,20 @@ export class ArchiveList {
     const table = el(
       'table',
       { className: 'admin-matches-table' },
+      el('caption', { className: 'visually-hidden', text: 'Archived matches' }),
       el(
         'thead',
         undefined,
         el(
           'tr',
           undefined,
-          el('th', { text: 'Mode' }),
-          el('th', { text: 'Map' }),
-          el('th', { text: 'Date / Dur' }),
-          el('th', { text: 'Outcome' }),
-          el('th', { text: 'Reports / Errors' }),
-          el('th', { text: 'Feedback' }),
-          el('th', { text: 'Actions' }),
+          el('th', { text: 'Map', attrs: { scope: 'col' } }),
+          el('th', { text: 'Mode', attrs: { scope: 'col' } }),
+          el('th', { text: 'Date / Dur', attrs: { scope: 'col' } }),
+          el('th', { text: 'Outcome', attrs: { scope: 'col' } }),
+          el('th', { text: 'Reports / Errors', attrs: { scope: 'col' } }),
+          el('th', { text: 'Feedback', attrs: { scope: 'col' } }),
+          el('th', { text: 'Actions', attrs: { scope: 'col' } }),
         ),
       ),
       tbody,
@@ -478,5 +579,4 @@ export class ArchiveList {
       nextBtn,
     );
   }
-
 }

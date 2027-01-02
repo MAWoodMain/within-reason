@@ -1,6 +1,9 @@
 import './room-browser.css';
 import { openModal } from '../modal.js';
-import { desktopDownloadPanel } from '../desktop.js';
+import {
+  DESKTOP_BANNER_DISMISSED_KEY,
+  desktopDownloadPanel,
+} from '../desktop.js';
 import { accountControls } from './Accounts.js';
 import { campaignForMode } from '@within-reason/shared';
 import { completedMissions, missionLock } from '../campaign.js';
@@ -30,7 +33,10 @@ import { clearChildren, el } from '../dom.js';
 import { gameModeNames } from '../gameModes.js';
 import { buildChangelogPanel } from './ChangelogPanel.js';
 import { type AuthSession, CreateRoomView } from './CreateRoom.js';
-import { buildLauncherDownloadBox } from './LauncherDownloadBox.js';
+import {
+  buildLauncherDownloadBox,
+  loadLauncherState,
+} from './LauncherDownloadBox.js';
 
 export const ROOM_BROWSER_POLL_INTERVAL_MS = 10_000;
 
@@ -38,6 +44,7 @@ export interface RoomBrowserProps {
   onOpenGuide?: (event: MouseEvent) => void;
   showLightweightLauncher?: boolean;
   account?: import('@within-reason/shared').PlayerAccount | null;
+  accountInHeader?: boolean;
   initialHostAuthenticated?: boolean;
   initialNotice?: string;
   initialDeepLinkRoomId?: string | null;
@@ -45,6 +52,43 @@ export interface RoomBrowserProps {
   onHostAuthChange?: (authenticated: boolean) => void;
   onPlayerNameChange?: (name: string) => void;
   onDeepLinkCancelled?: () => void;
+}
+
+function getRoomModeFilterKey(room: PublicRoomSummary): string {
+  if (room.mode === 'resume' || room.gameMode === 'resume') return 'resume';
+  if (room.gameMode === 'td' && room.tdVariant === 'versus') return 'td-versus';
+  return room.gameMode ?? 'standard';
+}
+
+function isNodeInside(container: Node, target: Node | null): boolean {
+  let current: Node | null = target;
+  while (current) {
+    if (current === container) return true;
+    current = current.parentNode;
+  }
+  return false;
+}
+
+function isDesktopBannerDismissed(): boolean {
+  try {
+    return window.localStorage?.getItem(DESKTOP_BANNER_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function dismissDesktopBanner(): void {
+  try {
+    window.localStorage?.setItem(DESKTOP_BANNER_DISMISSED_KEY, '1');
+  } catch {
+    // Ignore storage quota / private browsing failures
+  }
+}
+
+function formatUpdatedClock(now = new Date()): string {
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mm = String(now.getMinutes()).padStart(2, '0');
+  return `Updated ${hh}:${mm}`;
 }
 
 export function formatPublicGameMode(room: PublicRoomSummary): string {
@@ -101,14 +145,31 @@ export class RoomBrowserView {
   private destroyed = false;
   private fetchSeq = 0;
   private joiningRoomId: string | null = null;
+  private searchQuery = '';
+  private selectedModeFilter = 'all';
+  private openOnlyFilter = false;
+  private lastCapacityKey: string | null = null;
+  private lastListKey: string | null = null;
+  private lastModesKey = '';
+  private manualRefreshing = false;
 
   private playerNameDisplayEl!: HTMLElement;
   private changeNameBtn!: HTMLButtonElement;
   private hostAuthBtn!: HTMLButtonElement;
+  private listHeadingEl!: HTMLElement;
   private listActionsEl!: HTMLElement;
+  private refreshBtn!: HTMLButtonElement;
+  private updatedAtEl!: HTMLElement;
+  private filterBarEl!: HTMLElement;
+  private searchInputEl!: HTMLInputElement;
+  private modeChipsEl!: HTMLElement;
+  private openOnlyCheckboxEl!: HTMLInputElement;
   private noticeRegionEl!: HTMLElement;
   private capacityRegionEl!: HTMLElement;
   private listRegionEl!: HTMLElement;
+  private tableEl: HTMLTableElement | null = null;
+  private tbodyEl: HTMLTableSectionElement | null = null;
+  private readonly rowCache = new Map<string, { key: string; tr: HTMLTableRowElement }>();
 
   private campaignProgress?: Record<string, number>;
   private activeCreate?: CreateRoomView;
@@ -153,10 +214,15 @@ export class RoomBrowserView {
     this.closeActiveModal(false);
   }
 
-  async refresh(): Promise<void> {
+  async refresh(options?: { manual?: boolean }): Promise<void> {
     if (this.destroyed) return;
     const seq = ++this.fetchSeq;
+    const isManual = Boolean(options?.manual);
     this.loading = true;
+    if (isManual) {
+      this.manualRefreshing = true;
+      this.syncRefreshButton();
+    }
     if (!this.hasLoadedOnce) {
       this.renderListRegion();
     }
@@ -179,7 +245,13 @@ export class RoomBrowserView {
       this.hasLoadedOnce = true;
       this.loading = false;
       this.loadError = '';
+      if (this.manualRefreshing) {
+        this.manualRefreshing = false;
+        this.syncRefreshButton();
+      }
+      this.updatedAtEl.textContent = formatUpdatedClock();
       this.renderCapacityRegion();
+      this.renderFilterBar();
       this.renderListRegion();
 
       if (this.pendingDeepLinkRoomId && this.playerName) {
@@ -188,11 +260,16 @@ export class RoomBrowserView {
     } catch (err) {
       if (this.destroyed || seq !== this.fetchSeq) return;
       this.loading = false;
+      if (this.manualRefreshing) {
+        this.manualRefreshing = false;
+        this.syncRefreshButton();
+      }
       this.loadError =
         err instanceof ApiError || err instanceof Error
           ? err.message
           : 'Failed to load active lobbies';
       this.renderCapacityRegion();
+      this.renderFilterBar();
       this.renderListRegion();
     }
   }
@@ -266,23 +343,19 @@ export class RoomBrowserView {
       }
     });
 
-    const guideLink = el('a', {
-      className: 'guide-link',
-      attrs: { href: '/#guide', target: '_blank', rel: 'noopener', title: 'Open Field guide in a separate window' },
-    }, el('strong', { text: 'Field guide' }), el('span', { text: 'Factions, units & buildings' }));
-    if (this.props.onOpenGuide) guideLink.addEventListener('click', this.props.onOpenGuide);
-    const topControls = el(
-      'div',
-      { className: 'room-browser-topbar' },
-      identityGroup,
-      guideLink,
-      el('div', { className: 'room-browser-host-controls' },
-        el('a', { className: 'btn btn-secondary btn-xs', text: 'Strategy library', attrs: { href: '/#strategies' } }),
-        this.props.account && el('a', { className: 'btn btn-secondary btn-xs', text: 'Match history', attrs: { href: '/#history' } }),
-        this.props.account?.admin && el('a', { className: 'btn btn-secondary btn-xs', text: 'Admin portal', attrs: { href: '/#admin' } }),
-        this.props.account ? accountControls(this.props.account) : this.hostAuthBtn,
-      ),
-    );
+    const showTopControls = !this.props.account || !this.props.accountInHeader;
+    const topControls = showTopControls
+      ? el(
+          'div',
+          { className: 'room-browser-topbar' },
+          identityGroup,
+          el(
+            'div',
+            { className: 'room-browser-host-controls' },
+            this.props.account ? accountControls(this.props.account) : this.hostAuthBtn,
+          ),
+        )
+      : null;
 
     this.noticeRegionEl = el('div', {
       className: 'room-browser-notice-region',
@@ -300,19 +373,72 @@ export class RoomBrowserView {
     });
 
     // Lobby browser panel
+    this.updatedAtEl = el('span', {
+      className: 'room-browser-updated',
+      attrs: { id: 'room-browser-updated' },
+    });
     this.listActionsEl = el('div', { className: 'room-browser-list-actions' });
     this.renderListHeaderActions();
+
+    this.listHeadingEl = el('h1', {
+      className: 'panel-title',
+      text: 'Active Lobbies',
+      attrs: { id: 'room-browser-heading' },
+    });
 
     const listPanelHeader = el(
       'div',
       { className: 'room-browser-list-header' },
-      el('h2', {
-        className: 'panel-title',
-        text: 'Active Lobbies',
-        attrs: { id: 'room-browser-heading' },
-      }),
+      this.listHeadingEl,
       this.listActionsEl,
     );
+
+    // Compact filter bar (kept persistent outside listRegionEl so search keeps focus across polls)
+    this.searchInputEl = el('input', {
+      className: 'input input-sm room-browser-search',
+      attrs: {
+        id: 'room-browser-search',
+        type: 'search',
+        placeholder: 'Search title, map, or host…',
+        'aria-label': 'Filter lobbies by title, map, or host',
+      },
+    });
+    this.searchInputEl.addEventListener('input', () => {
+      this.searchQuery = this.searchInputEl.value;
+      this.renderListRegion();
+    });
+
+    this.modeChipsEl = el('div', {
+      className: 'room-browser-mode-chips',
+      attrs: { role: 'group', 'aria-label': 'Filter by game mode' },
+    });
+
+    this.openOnlyCheckboxEl = el('input', {
+      attrs: {
+        id: 'room-browser-open-only',
+        type: 'checkbox',
+      },
+    });
+    this.openOnlyCheckboxEl.addEventListener('change', () => {
+      this.openOnlyFilter = this.openOnlyCheckboxEl.checked;
+      this.renderListRegion();
+    });
+
+    const openOnlyLabel = el(
+      'label',
+      { className: 'room-browser-open-only' },
+      this.openOnlyCheckboxEl,
+      'Open only',
+    );
+
+    this.filterBarEl = el(
+      'div',
+      { className: 'room-browser-filters' },
+      this.searchInputEl,
+      this.modeChipsEl,
+      openOnlyLabel,
+    );
+    this.filterBarEl.hidden = true;
 
     this.listRegionEl = el('div', {
       className: 'room-browser-list-region',
@@ -326,6 +452,7 @@ export class RoomBrowserView {
         attrs: { 'aria-labelledby': 'room-browser-heading' },
       },
       listPanelHeader,
+      this.filterBarEl,
       this.listRegionEl,
     );
 
@@ -336,18 +463,41 @@ export class RoomBrowserView {
       buildChangelogPanel(undefined, this.props.showLightweightLauncher),
     );
 
-    const desktop = desktopDownloadPanel('compact');
+    const launcherVerified = loadLauncherState().status === 'verified';
+    const desktop =
+      !launcherVerified && !isDesktopBannerDismissed()
+        ? desktopDownloadPanel('compact', {
+            dismissible: true,
+            onDismiss: () => dismissDesktopBanner(),
+          })
+        : null;
     if (desktop) container.append(desktop);
+    if (topControls) container.append(topControls);
     container.append(
-      topControls,
       this.noticeRegionEl,
       this.capacityRegionEl,
       mainGrid,
     );
     if (this.props.showLightweightLauncher) container.append(
-      buildLauncherDownloadBox({ variant: 'details', open: false }),
+      buildLauncherDownloadBox({
+        variant: 'details',
+        open: false,
+        omitDesktopOffer: Boolean(desktop),
+      }),
     );
     this.root.append(container);
+  }
+
+  private syncRefreshButton(): void {
+    if (!this.refreshBtn) return;
+    this.refreshBtn.disabled = this.manualRefreshing;
+    if (this.manualRefreshing) {
+      this.refreshBtn.setAttribute('aria-busy', 'true');
+      this.refreshBtn.textContent = 'Refreshing…';
+    } else {
+      this.refreshBtn.removeAttribute('aria-busy');
+      this.refreshBtn.textContent = 'Refresh';
+    }
   }
 
   private renderListHeaderActions(): void {
@@ -368,7 +518,7 @@ export class RoomBrowserView {
       this.listActionsEl.append(createBtn);
     }
 
-    const refreshBtn = el('button', {
+    this.refreshBtn = el('button', {
       className: 'btn btn-secondary btn-xs',
       text: 'Refresh',
       attrs: {
@@ -376,10 +526,11 @@ export class RoomBrowserView {
         id: 'room-browser-refresh-btn',
       },
     });
-    refreshBtn.addEventListener('click', () => {
-      void this.refresh();
+    this.refreshBtn.addEventListener('click', () => {
+      void this.refresh({ manual: true });
     });
-    this.listActionsEl.append(refreshBtn);
+    this.syncRefreshButton();
+    this.listActionsEl.append(this.refreshBtn, this.updatedAtEl);
   }
 
   private syncHostAuthUi(): void {
@@ -387,6 +538,82 @@ export class RoomBrowserView {
       ? 'Lock room creation'
       : 'Unlock room creation';
     this.renderListHeaderActions();
+    this.renderListRegion();
+  }
+
+  private renderFilterBar(): void {
+    const hasRooms = this.rooms.length > 0 && !this.loadError;
+    this.filterBarEl.hidden = !hasRooms;
+    if (!hasRooms) return;
+
+    const modeMap = new Map<string, string>();
+    for (const room of this.rooms) {
+      const key = getRoomModeFilterKey(room);
+      if (!modeMap.has(key)) modeMap.set(key, formatPublicGameMode(room));
+    }
+    if (this.selectedModeFilter !== 'all' && !modeMap.has(this.selectedModeFilter)) {
+      this.selectedModeFilter = 'all';
+    }
+    const modeEntries = Array.from(modeMap.entries());
+    const modesKey =
+      this.selectedModeFilter +
+      '|' +
+      modeEntries.map(([k, v]) => `${k}:${v}`).join(',');
+    if (modesKey === this.lastModesKey) return;
+    this.lastModesKey = modesKey;
+
+    clearChildren(this.modeChipsEl);
+    const addChip = (key: string, label: string) => {
+      const active = this.selectedModeFilter === key;
+      const chip = el('button', {
+        className: `btn btn-xs filter-chip${active ? ' is-active' : ''}`,
+        text: label,
+        attrs: {
+          type: 'button',
+          'aria-pressed': active ? 'true' : 'false',
+          'data-mode-filter': key,
+        },
+      });
+      chip.addEventListener('click', () => {
+        if (this.selectedModeFilter === key) return;
+        this.selectedModeFilter = key;
+        this.renderFilterBar();
+        this.renderListRegion();
+      });
+      this.modeChipsEl.append(chip);
+    };
+
+    addChip('all', 'All');
+    for (const [key, label] of modeEntries) {
+      addChip(key, label);
+    }
+  }
+
+  private getFilteredRooms(): PublicRoomSummary[] {
+    const q = this.searchQuery.trim().toLowerCase();
+    return this.rooms.filter((room) => {
+      if (this.selectedModeFilter !== 'all' && getRoomModeFilterKey(room) !== this.selectedModeFilter) {
+        return false;
+      }
+      if (this.openOnlyFilter && (room.hasPasscode || room.status !== 'waiting')) {
+        return false;
+      }
+      if (q) {
+        const hay = `${room.title} ${room.mapName} ${room.hostName} ${formatPublicGameMode(room)}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  private clearFilters(): void {
+    this.searchQuery = '';
+    this.selectedModeFilter = 'all';
+    this.openOnlyFilter = false;
+    this.searchInputEl.value = '';
+    this.openOnlyCheckboxEl.checked = false;
+    this.renderFilterBar();
+    this.renderListRegion();
   }
 
   private renderNoticeRegion(): void {
@@ -414,6 +641,12 @@ export class RoomBrowserView {
   }
 
   private renderCapacityRegion(): void {
+    const capacityKey = this.capacity
+      ? `${this.capacity.total}:${this.capacity.inUse}:${this.capacity.available}`
+      : `none:${this.loadError ? 'err' : 'idle'}`;
+    if (capacityKey === this.lastCapacityKey) return;
+    this.lastCapacityKey = capacityKey;
+
     clearChildren(this.capacityRegionEl);
     if (!this.capacity) {
       this.capacityRegionEl.append(
@@ -453,17 +686,64 @@ export class RoomBrowserView {
     );
   }
 
+  private computeRoomRowKey(room: PublicRoomSummary): string {
+    const lock = this.campaignLock(room);
+    const membership = this.memberships[room.roomId];
+    return JSON.stringify([
+      room.roomId,
+      room.title,
+      room.mode,
+      room.gameMode,
+      room.tdVariant ?? '',
+      room.mapName,
+      room.hostName,
+      room.humanPlayerCount,
+      room.hasPasscode,
+      room.status,
+      room.canSpectate,
+      lock,
+      membership?.memberId ?? '',
+      this.joiningRoomId === room.roomId,
+    ]);
+  }
+
   private renderListRegion(): void {
-    clearChildren(this.listRegionEl);
+    const filteredRooms = this.rooms.length > 0 ? this.getFilteredRooms() : [];
+
+    if (!this.hasLoadedOnce) {
+      this.listHeadingEl.textContent = 'Active Lobbies';
+    } else if (filteredRooms.length !== this.rooms.length) {
+      this.listHeadingEl.textContent = `Active Lobbies (${filteredRooms.length} of ${this.rooms.length})`;
+    } else {
+      this.listHeadingEl.textContent = `Active Lobbies (${this.rooms.length})`;
+    }
+
+    const rowKeys = filteredRooms.map((room) => this.computeRoomRowKey(room));
+    const listKey = this.loadError
+      ? `err:${this.loadError}`
+      : !this.hasLoadedOnce && this.loading
+        ? 'loading'
+        : this.rooms.length === 0
+          ? `empty:${this.hostAuthenticated ? '1' : '0'}:${this.props.account ? '1' : '0'}`
+          : filteredRooms.length === 0
+            ? 'filtered-empty'
+            : `rows:${rowKeys.join('|')}`;
+
+    if (listKey === this.lastListKey) return;
+    this.lastListKey = listKey;
 
     if (this.loadError) {
+      this.tableEl = null;
+      this.tbodyEl = null;
+      this.rowCache.clear();
+      clearChildren(this.listRegionEl);
       const retryBtn = el('button', {
         className: 'btn btn-secondary btn-sm',
         text: 'Retry',
         attrs: { type: 'button' },
       });
       retryBtn.addEventListener('click', () => {
-        void this.refresh();
+        void this.refresh({ manual: true });
       });
 
       this.listRegionEl.append(
@@ -481,6 +761,10 @@ export class RoomBrowserView {
     }
 
     if (!this.hasLoadedOnce && this.loading) {
+      this.tableEl = null;
+      this.tbodyEl = null;
+      this.rowCache.clear();
+      clearChildren(this.listRegionEl);
       this.listRegionEl.append(
         el(
           'div',
@@ -495,10 +779,27 @@ export class RoomBrowserView {
     }
 
     if (this.rooms.length === 0) {
+      this.tableEl = null;
+      this.tbodyEl = null;
+      this.rowCache.clear();
+      clearChildren(this.listRegionEl);
       const hint = this.hostAuthenticated
-        ? 'Click Create lobby above to start a new game.'
+        ? 'Start a new match and invite players to join.'
         : this.props.account ? 'A player with hosting access can create a lobby.'
           : 'Unlock room creation in the top bar to host a new lobby.';
+      const emptyCreateBtn = this.hostAuthenticated
+        ? el('button', {
+            className: 'btn btn-primary btn-sm',
+            text: 'Create lobby',
+            attrs: {
+              type: 'button',
+              id: 'room-browser-empty-create-btn',
+            },
+          })
+        : null;
+      emptyCreateBtn?.addEventListener('click', () => {
+        this.openCreateLobbyModal(emptyCreateBtn);
+      });
       this.listRegionEl.append(
         el(
           'div',
@@ -511,40 +812,105 @@ export class RoomBrowserView {
             className: 'room-browser-state-msg',
             text: hint,
           }),
+          emptyCreateBtn,
         ),
       );
       return;
     }
 
-    const tbody = el('tbody');
-    for (const room of this.rooms) {
-      tbody.append(this.buildRoomRow(room));
+    if (filteredRooms.length === 0) {
+      this.tableEl = null;
+      this.tbodyEl = null;
+      this.rowCache.clear();
+      clearChildren(this.listRegionEl);
+      const clearBtn = el('button', {
+        className: 'btn btn-secondary btn-sm',
+        text: 'Clear filters',
+        attrs: { type: 'button' },
+      });
+      clearBtn.addEventListener('click', () => {
+        this.clearFilters();
+      });
+      this.listRegionEl.append(
+        el(
+          'div',
+          { className: 'room-browser-state is-empty' },
+          el('p', {
+            className: 'room-browser-state-title',
+            text: 'No lobbies match your filters.',
+          }),
+          clearBtn,
+        ),
+      );
+      return;
     }
 
-    const table = el(
-      'table',
-      { className: 'room-browser-table' },
-      el(
-        'thead',
-        undefined,
-        el(
-          'tr',
-          undefined,
-          el('th', { text: 'Lobby', attrs: { scope: 'col' } }),
-          el('th', { text: 'Mode', attrs: { scope: 'col' } }),
-          el('th', { text: 'Map', attrs: { scope: 'col' } }),
-          el('th', { text: 'Host', attrs: { scope: 'col' } }),
-          el('th', { text: 'Players', attrs: { scope: 'col' } }),
-          el('th', { text: 'Status', attrs: { scope: 'col' } }),
-          el('th', { text: 'Action', attrs: { scope: 'col' } }),
-        ),
-      ),
-      tbody,
-    );
+    const activeEl = document.activeElement as HTMLElement | null;
+    const focusWasInList = Boolean(activeEl && isNodeInside(this.listRegionEl, activeEl));
+    const focusedRoomId = focusWasInList
+      ? activeEl?.getAttribute('data-room-action-for') ?? null
+      : null;
 
-    this.listRegionEl.append(
-      el('div', { className: 'room-browser-table-wrap' }, table),
-    );
+    if (!this.tableEl || !this.tbodyEl) {
+      clearChildren(this.listRegionEl);
+      this.tbodyEl = el('tbody');
+      this.tableEl = el(
+        'table',
+        { className: 'room-browser-table' },
+        el(
+          'thead',
+          undefined,
+          el(
+            'tr',
+            undefined,
+            el('th', { text: 'Lobby', attrs: { scope: 'col' } }),
+            el('th', { text: 'Mode', attrs: { scope: 'col' } }),
+            el('th', { text: 'Map', attrs: { scope: 'col' } }),
+            el('th', { text: 'Host', attrs: { scope: 'col' } }),
+            el('th', { text: 'Players', attrs: { scope: 'col' } }),
+            el('th', { text: 'Status', attrs: { scope: 'col' } }),
+            el('th', { text: 'Action', attrs: { scope: 'col' } }),
+          ),
+        ),
+        this.tbodyEl,
+      );
+      this.listRegionEl.append(
+        el('div', { className: 'room-browser-table-wrap' }, this.tableEl),
+      );
+    }
+
+    const seenIds = new Set<string>();
+    const nextRows: HTMLTableRowElement[] = [];
+    for (let i = 0; i < filteredRooms.length; i += 1) {
+      const room = filteredRooms[i];
+      const key = rowKeys[i];
+      seenIds.add(room.roomId);
+      const cached = this.rowCache.get(room.roomId);
+      if (cached && cached.key === key) {
+        nextRows.push(cached.tr);
+      } else {
+        const tr = this.buildRoomRow(room);
+        this.rowCache.set(room.roomId, { key, tr });
+        nextRows.push(tr);
+      }
+    }
+    for (const cachedId of Array.from(this.rowCache.keys())) {
+      if (!seenIds.has(cachedId)) this.rowCache.delete(cachedId);
+    }
+
+    this.tbodyEl.replaceChildren(...nextRows);
+
+    if (focusWasInList && focusedRoomId) {
+      const currentActive = document.activeElement as HTMLElement | null;
+      if (!currentActive || currentActive.isConnected === false || !isNodeInside(this.listRegionEl, currentActive)) {
+        const replacement = this.listRegionEl.querySelector<HTMLElement>(
+          `[data-room-action-for="${focusedRoomId}"]`,
+        );
+        if (replacement && replacement.tagName === 'BUTTON') {
+          replacement.focus({ preventScroll: true });
+        }
+      }
+    }
   }
 
   private campaignLock(room: PublicRoomSummary): string {
@@ -575,6 +941,7 @@ export class RoomBrowserView {
               className: 'room-lock-icon',
               text: '🔒',
               attrs: {
+                role: 'img',
                 title: 'Passcode protected',
                 'aria-label': 'Passcode protected',
               },
@@ -671,12 +1038,10 @@ export class RoomBrowserView {
       } else {
         const reason = 'Match in progress — spectating unavailable';
         actionCell.append(
-          el('button', {
-            className: 'btn btn-secondary btn-xs is-unavailable',
+          el('span', {
+            className: 'room-action-unavailable',
             text: 'Spectating unavailable',
             attrs: {
-              type: 'button',
-              disabled: '',
               title: reason,
               'aria-label': reason,
               'data-room-action': 'unavailable',
@@ -950,9 +1315,10 @@ export class RoomBrowserView {
       header.append(closeBtn);
     }
 
+    const errorId = 'player-name-modal-error';
     const errorEl = el('div', {
       className: 'alert-banner is-error',
-      attrs: { role: 'alert' },
+      attrs: { id: errorId, role: 'alert' },
     });
     errorEl.hidden = true;
 
@@ -969,6 +1335,23 @@ export class RoomBrowserView {
       },
     });
     input.value = this.playerName;
+
+    const setNameError = (msg: string) => {
+      errorEl.textContent = msg;
+      errorEl.hidden = !msg;
+      if (msg) {
+        input.setAttribute('aria-invalid', 'true');
+        input.setAttribute('aria-describedby', errorId);
+      } else {
+        input.removeAttribute('aria-invalid');
+        input.removeAttribute('aria-describedby');
+      }
+    };
+    input.addEventListener('input', () => {
+      if (!errorEl.hidden || input.getAttribute('aria-invalid') === 'true') {
+        setNameError('');
+      }
+    });
 
     const form = el(
       'form',
@@ -1016,13 +1399,11 @@ export class RoomBrowserView {
       e.preventDefault();
       const cleaned = sanitizePlayerName(input.value);
       if (!cleaned) {
-        errorEl.textContent =
-          'Please enter a valid player name (1–32 characters).';
-        errorEl.hidden = false;
-        input.setAttribute('aria-invalid', 'true');
+        setNameError('Please enter a valid player name (1–32 characters).');
         input.focus();
         return;
       }
+      setNameError('');
       const saved = savePlayerName(cleaned);
       this.playerName = saved;
       this.playerNameDisplayEl.textContent = saved;
@@ -1073,9 +1454,10 @@ export class RoomBrowserView {
       closeBtn,
     );
 
+    const errorId = 'host-unlock-modal-error';
     const errorEl = el('div', {
       className: 'alert-banner is-error',
-      attrs: { role: 'alert' },
+      attrs: { id: errorId, role: 'alert' },
     });
     errorEl.hidden = true;
 
@@ -1089,6 +1471,23 @@ export class RoomBrowserView {
         autocomplete: 'current-password',
         required: '',
       },
+    });
+
+    const setSecretError = (msg: string) => {
+      errorEl.textContent = msg;
+      errorEl.hidden = !msg;
+      if (msg) {
+        secretInput.setAttribute('aria-invalid', 'true');
+        secretInput.setAttribute('aria-describedby', errorId);
+      } else {
+        secretInput.removeAttribute('aria-invalid');
+        secretInput.removeAttribute('aria-describedby');
+      }
+    };
+    secretInput.addEventListener('input', () => {
+      if (!errorEl.hidden || secretInput.getAttribute('aria-invalid') === 'true') {
+        setSecretError('');
+      }
     });
 
     const cancelBtn = el('button', {
@@ -1129,15 +1528,15 @@ export class RoomBrowserView {
       if (busy) return;
       const secret = secretInput.value.trim();
       if (!secret) {
-        errorEl.textContent = 'Host secret is required.';
-        errorEl.hidden = false;
+        setSecretError('Host secret is required.');
         secretInput.focus();
         return;
       }
 
       busy = true;
-      errorEl.hidden = true;
+      setSecretError('');
       submitBtn.disabled = true;
+      submitBtn.setAttribute('aria-busy', 'true');
       submitBtn.textContent = 'Unlocking…';
 
       try {
@@ -1151,12 +1550,13 @@ export class RoomBrowserView {
         if (this.destroyed) return;
         busy = false;
         submitBtn.disabled = false;
+        submitBtn.removeAttribute('aria-busy');
         submitBtn.textContent = 'Unlock';
-        errorEl.textContent =
+        setSecretError(
           err instanceof ApiError || err instanceof Error
             ? err.message
-            : 'Invalid host secret.';
-        errorEl.hidden = false;
+            : 'Invalid host secret.',
+        );
         secretInput.focus();
       }
     });
@@ -1217,12 +1617,11 @@ export class RoomBrowserView {
       closeBtn,
     );
 
+    const errorId = 'passcode-modal-error';
     const errorEl = el('div', {
       className: 'alert-banner is-error',
-      text: options.initialError ?? '',
-      attrs: { role: 'alert' },
+      attrs: { id: errorId, role: 'alert' },
     });
-    errorEl.hidden = !options.initialError;
 
     const passcodeInput = el('input', {
       className: 'input',
@@ -1234,6 +1633,24 @@ export class RoomBrowserView {
         autocomplete: 'off',
         required: '',
       },
+    });
+
+    const setPasscodeError = (msg: string) => {
+      errorEl.textContent = msg;
+      errorEl.hidden = !msg;
+      if (msg) {
+        passcodeInput.setAttribute('aria-invalid', 'true');
+        passcodeInput.setAttribute('aria-describedby', errorId);
+      } else {
+        passcodeInput.removeAttribute('aria-invalid');
+        passcodeInput.removeAttribute('aria-describedby');
+      }
+    };
+    setPasscodeError(options.initialError ?? '');
+    passcodeInput.addEventListener('input', () => {
+      if (!errorEl.hidden || passcodeInput.getAttribute('aria-invalid') === 'true') {
+        setPasscodeError('');
+      }
     });
 
     const cancelBtn = el('button', {
@@ -1279,15 +1696,15 @@ export class RoomBrowserView {
       if (busy) return;
       const passcode = passcodeInput.value;
       if (!passcode.trim()) {
-        errorEl.textContent = 'Please enter the room passcode.';
-        errorEl.hidden = false;
+        setPasscodeError('Please enter the room passcode.');
         passcodeInput.focus();
         return;
       }
 
       busy = true;
-      errorEl.hidden = true;
+      setPasscodeError('');
       submitBtn.disabled = true;
+      submitBtn.setAttribute('aria-busy', 'true');
       submitBtn.textContent = options.asSpectator ? 'Spectating…' : 'Joining…';
 
       try {
@@ -1312,12 +1729,13 @@ export class RoomBrowserView {
         if (this.destroyed) return;
         busy = false;
         submitBtn.disabled = false;
+        submitBtn.removeAttribute('aria-busy');
         submitBtn.textContent = options.asSpectator ? 'Spectate' : 'Join Lobby';
-        errorEl.textContent =
+        setPasscodeError(
           err instanceof ApiError || err instanceof Error
             ? err.message
-            : 'Invalid passcode.';
-        errorEl.hidden = false;
+            : 'Invalid passcode.',
+        );
         passcodeInput.focus();
       }
     });

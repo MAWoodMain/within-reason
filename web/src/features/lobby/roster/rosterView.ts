@@ -78,11 +78,12 @@ export function rosterView(
   isHost: boolean,
   isEditor: boolean,
   props: RosterBoardProps,
+  popovers?: RosterPopovers,
 ) {
   const activeMatch = isMatchStatusActive(state.matchStatus);
   const canEdit = isHost || isEditor;
   return {
-    state, currentMemberId, isHost, canEdit, activeMatch, props,
+    state, currentMemberId, isHost, canEdit, activeMatch, props, popovers,
     locked: !canEdit || activeMatch,
     grouped: groupSlotsByAllyTeam(state.slots),
     membersById: new Map(state.members.map(m => [m.memberId, m])),

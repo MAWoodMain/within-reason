@@ -54,7 +54,14 @@ test('cancelled or interrupted repair leaves previous installation selected', as
   assert.equal(managedPath(root), slot);
   t.mock.method(globalThis, 'fetch', async () => { throw Error('Disconnected'); });
   t.mock.method(fs.promises, 'statfs', async () => ({bavail: 8 * 1024 ** 3, bsize:1}));
-  await assert.rejects(install(options), /Disconnected/);
+  const events = [];
+  await assert.rejects(install({...options, progress: event => events.push(event)}), /Disconnected/);
+  assert.ok(events.length >= 1);
+  assert.equal(events[0].phase, 'downloading-engine');
+  assert.equal(events[0].step, 1);
+  assert.equal(events[0].totalSteps, 5);
+  assert.equal(events[0].percent, 0);
+  assert.match(events[0].message, /Downloading Recoil/);
   assert.equal(managedPath(root), slot);
   assert.equal(fs.existsSync(path.join(root, 'build-a')), false);
 });

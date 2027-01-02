@@ -10,6 +10,7 @@ import {
 } from '@within-reason/shared';
 import { ALLY_BOX_COLORS, polygonCentroid } from '../customLobbyLogic.js';
 import { el } from '../dom.js';
+import { captureFocus, restoreFocus } from '../features/lobby/focusGuard.js';
 import { computeMinimapViewport } from '../previewLogic.js';
 import { LavaTideChart, plannerButton as button } from './LavaTideChart.js';
 import { WaterLavaCanvasRenderer, sampleHeightAtNormalized, type HeightmapSampleGrid } from './WaterLavaCanvasRenderer.js';
@@ -75,6 +76,7 @@ export class WaterLavaPlannerModal {
       attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Water / Lava Planner' } });
     this.layout();
     this.disposeModal = openModal(dialog, { panelOnly: true, onCancel: () => this.close() });
+    dialog.querySelector<HTMLElement>('.wl-modal-heading')?.focus?.({ preventScroll: true });
     this.paint();
   }
 
@@ -141,6 +143,7 @@ export class WaterLavaPlannerModal {
   }
 
   private layout() {
+    const focusSnap = this.dialog ? captureFocus(this.dialog) : null;
     const p = this.props;
     const t = p.terrain;
     this.chart?.pause();
@@ -148,23 +151,46 @@ export class WaterLavaPlannerModal {
     this.chart = new LavaTideChart(time => { this.time = time; this.paint(); });
     this.map = el('canvas', { attrs: { 'aria-label': 'Terrain preview' } });
     this.overlay = el('canvas', { attrs: { 'aria-hidden': 'true' } });
-    this.readout = el('div', { className: 'wl-readout' });
-    this.stats = el('div', { className: 'wl-stats' });
+    this.readout = el('div', {
+      className: 'wl-readout',
+      attrs: { 'aria-live': 'polite' },
+    });
+    this.stats = el('div', {
+      className: 'wl-stats',
+      attrs: { 'aria-live': 'polite' },
+    });
     this.controls = el('section', { className: 'wl-controls' });
-    this.warning = el('div', { className: 'wl-warnings' });
+    this.warning = el('div', {
+      className: 'wl-warnings',
+      attrs: { 'aria-live': 'polite' },
+    });
     const close = button('×', () => this.close());
     close.setAttribute('aria-label', 'Close planner');
-    const heading = el('header', {}, el('div', {}, caption('Water / Lava Planner'), el('h2', { text: p.mapDisplayName })),
+    close.setAttribute('data-focus-key', 'wl-close');
+    const titleEl = el('h2', {
+      className: 'wl-modal-heading',
+      text: p.mapDisplayName,
+      attrs: { tabindex: '-1' },
+    });
+    const heading = el('header', {}, el('div', {}, caption('Water / Lava Planner'), titleEl),
       t?.hasHeightmap ? caption(this.min + ' to ' + this.max + ' elmos') : null, close);
-    const boxes = el('input', { attrs: { type: 'checkbox' } });
+    const boxes = el('input', {
+      attrs: { type: 'checkbox', 'data-focus-key': 'wl-show-boxes' },
+    });
     boxes.checked = this.showBoxes;
     boxes.addEventListener('change', () => { this.showBoxes = boxes.checked; this.drawOverlay(); });
     const stage = el('div', { className: 'wl-stage' }, this.map, this.overlay);
-    this.overlay.addEventListener('pointermove', e => {
+    const inspectPoint = (e: PointerEvent) => {
       const r = this.overlay.getBoundingClientRect();
-      this.cursor = { x: (e.clientX - r.left) * this.overlay.width / r.width, y: (e.clientY - r.top) * this.overlay.height / r.height };
+      if (r.width <= 0 || r.height <= 0) return;
+      this.cursor = {
+        x: ((e.clientX - r.left) * this.overlay.width) / r.width,
+        y: ((e.clientY - r.top) * this.overlay.height) / r.height,
+      };
       this.drawOverlay();
-    });
+    };
+    this.overlay.addEventListener('pointerdown', inspectPoint);
+    this.overlay.addEventListener('pointermove', inspectPoint);
     this.overlay.addEventListener('pointerleave', () => { this.cursor = undefined; this.drawOverlay(); });
     const left = el('section', { className: 'wl-preview' }, stage,
       row(this.readout, el('label', {}, boxes, ' Start boxes')), this.stats);
@@ -175,16 +201,21 @@ export class WaterLavaPlannerModal {
       this.clearTweakLava = !!p.modOptions.map_tweaklava;
       this.layout();
     });
+    reset.setAttribute('data-focus-key', 'wl-reset');
     const apply = button('Apply to Lobby', () => this.apply(), undefined, !p.canEdit || p.terrainLoading);
     apply.className = 'wl-apply';
+    apply.setAttribute('data-focus-key', 'wl-apply');
+    const cancel = button('Cancel', () => this.close());
+    cancel.setAttribute('data-focus-key', 'wl-cancel');
     const footer = el('footer', {}, reset, !p.canEdit ? caption('Read-only · Explore without changing the lobby') : null,
-      button('Cancel', () => this.close()), apply);
+      cancel, apply);
     this.dialog!.replaceChildren(heading, el('div', { className: 'wl-body' },
       el('div', { className: 'wl-grid' }, left, this.controls), this.chart.root, this.warning), footer);
     const grid = this.grid;
     this.floodAt = grid ? prepareStartboxFloodSummaries(grid.pixels, grid.width, grid.height,
       this.min, this.max, p.allyTeams, p.isFfa) : undefined;
     this.buildControls();
+    if (this.dialog) restoreFocus(this.dialog, focusSnap);
     if (typeof ResizeObserver !== 'undefined') {
       this.observer = new ResizeObserver(() => this.paint());
       this.observer.observe(stage);
@@ -219,22 +250,36 @@ export class WaterLavaPlannerModal {
   }
 
   private buildControls() {
+    const focusSnap = captureFocus(this.controls);
     const { terrain } = this.props;
     const d = this.draft;
     this.syncInputs = [];
+    const keyedButton = (
+      focusKey: string,
+      label: string,
+      onClick: () => void,
+      pressed?: boolean,
+      disabled?: boolean,
+    ) => {
+      const btn = button(label, onClick, pressed, disabled);
+      btn.setAttribute('data-focus-key', focusKey);
+      return btn;
+    };
     const mode = (lava: boolean) => {
       d.lava = lava;
       this.time = 0;
       this.buildControls();
     };
-    this.controls.replaceChildren(row(button('Water', () => mode(false), !this.lava, isNativeLavaMap(terrain)),
-      button('Lava', () => mode(true), this.lava, terrain?.voidWater)));
+    this.controls.replaceChildren(row(
+      keyedButton('wl-mode-water', 'Water', () => mode(false), !this.lava, isNativeLavaMap(terrain)),
+      keyedButton('wl-mode-lava', 'Lava', () => mode(true), this.lava, terrain?.voidWater),
+    ));
     if (isNativeLavaMap(terrain)) this.controls.append(caption('Native lava map · Lava is always active'));
     this.controls.append(this.numeric('waterLevel', 'Water level'));
-    const presets = row(button('Default (0)', () => { d.waterLevel = 0; this.refresh(); }));
+    const presets = row(keyedButton('wl-preset-0', 'Default (0)', () => { d.waterLevel = 0; this.refresh(); }));
     const grid = this.grid;
     if (grid) for (const pct of [25, 50, 75]) {
-      presets.append(button(pct + '% Flood', () => {
+      presets.append(keyedButton(`wl-preset-${pct}`, pct + '% Flood', () => {
         d.waterLevel = computeWaterLevelForFloodFraction(grid.histogram, this.min, this.max, pct / 100);
         this.refresh();
       }));
@@ -243,13 +288,13 @@ export class WaterLavaPlannerModal {
     if (this.lava) {
       const tides = row();
       for (const [value, label] of [['default', 'Map default'], ['enabled', 'Custom'], ['disabled', 'Disabled']] as const) {
-        tides.append(button(label, () => { d.tides = value; this.time = 0; this.buildControls(); }, d.tides === value));
+        tides.append(keyedButton(`wl-tide-${value}`, label, () => { d.tides = value; this.time = 0; this.buildControls(); }, d.tides === value));
       }
       this.controls.append(caption('Lava tides'), tides);
       if (d.tides === 'enabled') {
         if (d.tweakLava.trim() && d.tweakLava.trim() !== '0') {
           this.controls.append(caption('Custom schedule · Read-only'), el('code', { text: d.tweakLava }),
-            button('Switch to Standard High/Low', () => {
+            keyedButton('wl-clear-tweaklava', 'Switch to Standard High/Low', () => {
               d.tweakLava = '';
               this.clearTweakLava = true;
               this.buildControls();
@@ -257,7 +302,7 @@ export class WaterLavaPlannerModal {
         } else {
           const starts = row();
           for (const [value, label] of [['lavastartlow', 'Start low'], ['lavastarthigh', 'Start high']] as const)
-            starts.append(button(label, () => { d.startMode = value; this.time = 0; this.buildControls(); }, d.startMode === value));
+            starts.append(keyedButton(`wl-start-${value}`, label, () => { d.startMode = value; this.time = 0; this.buildControls(); }, d.startMode === value));
           this.controls.append(starts, this.numeric('lowLevel', 'Low level'), this.numeric('highLevel', 'High level'),
             row(this.numeric('lowDwell', 'Low hold (s)'), this.numeric('highDwell', 'High hold (s)')));
         }
@@ -266,7 +311,7 @@ export class WaterLavaPlannerModal {
     } else {
       const choices = row();
       for (const id of Object.keys(filters) as WaterUnitFilterId[])
-        choices.append(button(filters[id], () => { this.filter = id; this.buildControls(); }, this.filter === id));
+        choices.append(keyedButton(`wl-filter-${id}`, filters[id], () => { this.filter = id; this.buildControls(); }, this.filter === id));
       this.controls.append(caption('Unit access by depth'), choices);
       const legend = el('div', { className: 'wl-legend' });
       const entries = this.filter === 'all' ? ['Dry land', '0–5 · Ticks', '5–8 · Land', '8–15 · Ships + land',
@@ -275,6 +320,7 @@ export class WaterLavaPlannerModal {
       this.controls.append(legend, caption('Approximate depths in elmos. Slopes and obstacles can also restrict movement.'));
     }
     this.refresh();
+    restoreFocus(this.controls, focusSnap);
   }
 
   private refresh() {
@@ -291,7 +337,11 @@ export class WaterLavaPlannerModal {
       this.warning.append(caption('Timeline shows the first hour. Peak warnings cover the full schedule.'));
     for (const warning of detectWaterLavaWarnings(this.draft, options, p.terrain, boxes)) {
       const prefix = this.lava && warning.code === 'flood' ? 'Peak tide · ' : '';
-      const notice = el('div', { className: 'wl-' + warning.severity, text: prefix + warning.message });
+      const notice = el('div', {
+        className: 'wl-' + warning.severity,
+        text: prefix + warning.message,
+        attrs: { role: 'alert' },
+      });
       if (warning.code === 'deformation' && p.canEdit && !p.terrain?.notDeformable) {
         notice.append(button('Enable Map Deformation', () => { this.enableMapDeform = true; this.refresh(); }));
       }

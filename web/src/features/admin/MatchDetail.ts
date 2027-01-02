@@ -15,6 +15,7 @@ import { el } from '../../dom.js';
 import { formatDurationShort } from '../../components/PostGameInterview.js';
 import { formatDateCompact, formatModeBadge, formatMatchOutcome } from './format.js';
 import { buildTelemetrySection, buildInterviewsSection } from './feedback.js';
+import { buildErrorAlert } from './confirmModal.js';
 
 export function computeReportTimelinePercent(
   report: Pick<MatchBugReport, 'approxGameSec' | 'gameFrame'>,
@@ -50,6 +51,38 @@ export function buildResumeFrameCommand(
   return `matchId: ${meta.matchId} | frame: ${frame} (resume targetFrame=${frame})`;
 }
 
+function formatContextValue(value: unknown): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'number') {
+    return Number.isInteger(value) ? String(value) : value.toFixed(2);
+  }
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    return value.map(formatContextValue).join(', ') || '—';
+  }
+  if (typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>);
+    if (!entries.length) return '—';
+    return entries.map(([k, v]) => `${k}=${formatContextValue(v)}`).join(', ');
+  }
+  return String(value);
+}
+
+function buildContextKeyValueList(obj: Record<string, unknown>): HTMLElement {
+  const list = el('dl', { className: 'admin-kv-list admin-mono' });
+  for (const [key, val] of Object.entries(obj)) {
+    if (val === undefined) continue;
+    list.append(
+      el('div', { className: 'admin-kv-item' },
+        el('dt', { text: key }),
+        el('dd', { text: formatContextValue(val) }),
+      ),
+    );
+  }
+  return list;
+}
+
 async function copyToClipboard(text: string): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
@@ -81,6 +114,7 @@ export class MatchDetail {
   constructor(
     private readonly render: () => void,
     private readonly onNotesSaved: (meta: MatchArchiveMeta) => void,
+    private readonly onClose?: () => void,
   ) {}
 
   private selectedMatchId: string | null = null;
@@ -181,6 +215,17 @@ export class MatchDetail {
     }
   }
 
+  private buildCloseButton(): HTMLButtonElement | null {
+    if (!this.onClose) return null;
+    const closeBtn = el('button', {
+      className: 'btn btn-ghost btn-xs admin-detail-close-btn',
+      text: 'Close',
+      attrs: { type: 'button', 'aria-label': 'Close match detail' },
+    });
+    closeBtn.addEventListener('click', () => this.onClose?.());
+    return closeBtn;
+  }
+
   buildMatchDetailSection(): HTMLElement {
     const section = el('section', {
       className: 'panel admin-detail-panel',
@@ -189,21 +234,38 @@ export class MatchDetail {
 
     if (this.detailLoading) {
       section.append(
-        el('p', {
-          className: 'field-hint',
-          text: `Loading match ${this.selectedMatchId}…`,
-        }),
+        el(
+          'div',
+          { className: 'admin-detail-header' },
+          el('h3', {
+            className: 'panel-title admin-detail-heading',
+            text: `Loading match ${this.selectedMatchId}…`,
+            attrs: { tabindex: '-1' },
+          }),
+          this.buildCloseButton(),
+        ),
       );
       return section;
     }
 
     if (this.detailError || !this.selectedDetail) {
       section.append(
-        el('div', {
-          className: 'alert-banner',
-          text: this.detailError || 'Match detail unavailable.',
-          attrs: { role: 'alert' },
-        }),
+        el(
+          'div',
+          { className: 'admin-detail-header' },
+          el('h3', {
+            className: 'panel-title admin-detail-heading',
+            text: `Match ${this.selectedMatchId ?? ''}`,
+            attrs: { tabindex: '-1' },
+          }),
+          this.buildCloseButton(),
+        ),
+        buildErrorAlert(
+          this.detailError || 'Match detail unavailable.',
+          this.selectedMatchId
+            ? () => void this.selectMatch(this.selectedMatchId!)
+            : undefined,
+        ),
       );
       return section;
     }
@@ -254,6 +316,7 @@ export class MatchDetail {
             },
           })
         : null,
+      this.buildCloseButton(),
     );
 
     const detailHeader = el(
@@ -263,8 +326,9 @@ export class MatchDetail {
         'div',
         undefined,
         el('h3', {
-          className: 'panel-title',
+          className: 'panel-title admin-detail-heading',
           text: `${meta.mapName} · ${formatMatchOutcome(meta)}`,
+          attrs: { tabindex: '-1' },
         }),
         el('div', {
           className: 'field-hint admin-mono',
@@ -311,15 +375,22 @@ export class MatchDetail {
       return wrap;
     }
 
+    const activeIdx = Math.max(
+      0,
+      detail.reports.findIndex((r) => r.reportId === this.selectedReportId),
+    );
+    const activeReport = detail.reports[activeIdx] ?? detail.reports[0];
+
     const track = el('div', { className: 'admin-timeline-track' });
     for (const report of detail.reports) {
       const pct = computeReportTimelinePercent(report, detail.meta.durationSec);
-      const isActive = report.reportId === this.selectedReportId;
+      const isActive = report.reportId === activeReport?.reportId;
       const pill = el('button', {
         className: `admin-timeline-pill cat-${report.category}${isActive ? ' is-active' : ''}`,
         text: `#${report.reportSeq} ${report.category}`,
         attrs: {
           type: 'button',
+          'aria-pressed': isActive ? 'true' : 'false',
           title: `#${report.reportSeq} (${report.playerName}): ${report.note}`,
           'data-report-id': report.reportId,
         },
@@ -339,11 +410,46 @@ export class MatchDetail {
       el('span', { text: formatDurationShort(detail.meta.durationSec) }),
     );
 
-    wrap.append(track, timelineLabels);
+    const prevReportBtn = el('button', {
+      className: 'btn btn-secondary btn-xs admin-report-prev-btn',
+      text: '← Previous report',
+      attrs: { type: 'button' },
+    });
+    prevReportBtn.disabled = activeIdx <= 0;
+    prevReportBtn.addEventListener('click', () => {
+      const prev = detail.reports[activeIdx - 1];
+      if (prev) {
+        this.selectedReportId = prev.reportId;
+        this.render();
+      }
+    });
 
-    const activeReport =
-      detail.reports.find((r) => r.reportId === this.selectedReportId) ??
-      detail.reports[0];
+    const nextReportBtn = el('button', {
+      className: 'btn btn-secondary btn-xs admin-report-next-btn',
+      text: 'Next report →',
+      attrs: { type: 'button' },
+    });
+    nextReportBtn.disabled = activeIdx >= detail.reports.length - 1;
+    nextReportBtn.addEventListener('click', () => {
+      const next = detail.reports[activeIdx + 1];
+      if (next) {
+        this.selectedReportId = next.reportId;
+        this.render();
+      }
+    });
+
+    const stepper = el(
+      'div',
+      { className: 'admin-report-stepper' },
+      prevReportBtn,
+      el('span', {
+        className: 'field-hint admin-mono',
+        text: `Report ${activeIdx + 1} of ${detail.reports.length}`,
+      }),
+      nextReportBtn,
+    );
+
+    wrap.append(track, timelineLabels, stepper);
 
     if (activeReport) {
       wrap.append(this.buildSelectedReportPanel(detail.meta, activeReport));
@@ -455,10 +561,7 @@ export class MatchDetail {
           'div',
           { className: 'admin-context-kv' },
           el('span', { className: 'field-label', text: 'Camera Pose' }),
-          el('code', {
-            className: 'admin-mono',
-            text: JSON.stringify(ctx.camera),
-          }),
+          buildContextKeyValueList(ctx.camera as unknown as Record<string, unknown>),
         ),
       );
     }
@@ -497,10 +600,7 @@ export class MatchDetail {
           'div',
           { className: 'admin-context-kv' },
           el('span', { className: 'field-label', text: 'Mode State' }),
-          el('code', {
-            className: 'admin-mono',
-            text: JSON.stringify(ctx.modeState),
-          }),
+          buildContextKeyValueList(ctx.modeState as Record<string, unknown>),
         ),
       );
     }
@@ -538,12 +638,15 @@ export class MatchDetail {
       this.draftRevision += 1;
     }
 
+    const notesId = 'admin-match-notes';
+    const tagsId = 'admin-match-tags';
+
     const notesTextarea = el('textarea', {
       className: 'input admin-notes-textarea',
       attrs: {
+        id: notesId,
         rows: '3',
         placeholder: 'Admin triage notes…',
-        'aria-label': 'Admin notes',
       },
     });
     notesTextarea.value = this.draftNotesDirty
@@ -553,9 +656,9 @@ export class MatchDetail {
     const tagsInput = el('input', {
       className: 'input admin-tags-input',
       attrs: {
+        id: tagsId,
         type: 'text',
         placeholder: 'Comma-separated tags (e.g. balance, regression, td)',
-        'aria-label': 'Admin tags',
       },
     });
     tagsInput.value = this.draftNotesDirty
@@ -600,6 +703,7 @@ export class MatchDetail {
         .map((t) => t.trim())
         .filter((t) => t.length > 0);
       saveBtn.disabled = true;
+      saveBtn.textContent = 'Saving…';
       this.draftNotesStatus = 'Saving…';
       statusEl.textContent = 'Saving…';
       void patchAdminMatch(saveMatchId, {
@@ -608,7 +712,6 @@ export class MatchDetail {
       })
         .then((updated) => {
           if (session !== this.session) return;
-          saveBtn.disabled = false;
           this.updateMeta(updated);
           this.onNotesSaved(updated);
           if (
@@ -624,7 +727,6 @@ export class MatchDetail {
         })
         .catch((err) => {
           if (session !== this.session) return;
-          saveBtn.disabled = false;
           if (
             this.draftMatchId === saveMatchId &&
             this.draftRevision === saveRevision
@@ -633,6 +735,10 @@ export class MatchDetail {
             this.draftNotesStatus = msg;
             statusEl.textContent = msg;
           }
+        })
+        .finally(() => {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Save Notes';
         });
     });
 
@@ -643,13 +749,21 @@ export class MatchDetail {
       el(
         'div',
         { className: 'field' },
-        el('label', { className: 'field-label', text: 'Notes' }),
+        el('label', {
+          className: 'field-label',
+          text: 'Notes',
+          attrs: { for: notesId },
+        }),
         notesTextarea,
       ),
       el(
         'div',
         { className: 'field' },
-        el('label', { className: 'field-label', text: 'Tags (comma-separated)' }),
+        el('label', {
+          className: 'field-label',
+          text: 'Tags (comma-separated)',
+          attrs: { for: tagsId },
+        }),
         tagsInput,
       ),
       el('div', { className: 'admin-notes-actions' }, saveBtn, statusEl),
