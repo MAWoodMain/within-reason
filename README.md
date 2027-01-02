@@ -83,6 +83,7 @@ These features work with stock BAR clients. Select a feature to see how to use i
 | **⚖️ [Skill balancing](#skill-balancing)** | Split two Standard teams using local results and a limited initial BAR estimate. |
 | **🏷️ [BAR username](#bar-username)** | Find your BAR player ID and see public skill ratings and replay snapshots without a BAR login. |
 | **🔑 [Account-linked agents](docs/AGENT_ACCESS.md)** | Connect a CLI with browser approval and limit each installation to selected account permissions. |
+| **⌨️ [CLI and MCP reference](docs/CLI.md)** | Operate lobbies, diagnostics, backups, map cache, notifications, live director and MCP tools from the `wr` command-line client. |
 | **🩺 [Independent diagnostics](docs/MONITOR.md)** | Trace service incidents and review sanitised logs during lobby outages. |
 | **🛠️ [Agent operations](docs/AUTOMATION.md)** | Diagnose incidents, manage recovery rules and read the requester’s note before approving maintenance. |
 | **🔔 [Operations notifications](docs/NOTIFICATIONS.md)** | Subscribe to incident alerts and scheduled health reports from the admin portal or CLI. |
@@ -657,6 +658,7 @@ npm run verify:telemetry
 | Guide | Description |
 | :--- | :--- |
 | **[Architecture and local checks](docs/ARCHITECTURE.md)** | Find where a lobby action is handled and which tests cover it. |
+| **[CLI and MCP reference](docs/CLI.md)** | Full `wr` command reference, multi-agent `XDG_CONFIG_HOME` isolation, capability scopes and MCP tool schemas. |
 | **[Multi-lobby and room browser plan](docs/MULTI_LOBBY_PLAN.md)** | Original room browser design and acceptance tests. See the deployment guide for current access rules. |
 | **[The Forty-First Answer](docs/ORDER_CAMPAIGN.md)** | Read the full plot, [mission guide](docs/ORDER_CAMPAIGN_MISSIONS.md) and [battlefield designs](docs/ORDER_CAMPAIGN_PRODUCTION.md). Contains spoilers. |
 | **[Public replay analysis](docs/STRATEGY_LIBRARY.md#machine-workflow)** | Import screened public duels, publish strategies with evidence and export observations for tuning. |

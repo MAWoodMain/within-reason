@@ -15,7 +15,7 @@ Keep feature details with their implementation guides. Update this index when a 
 - [Independent diagnostics](docs/MONITOR.md) uses a pinned monitor and a fixed-service collector in the release controller.
 - [Agent operations](docs/AUTOMATION.md) adds independent emergency stop, bounded recovery and account-separated approvals. For requester notes, update the independently pinned monitor, frontend and installed wr MCP adapter together. Restart the adapter to refresh tool schemas.
 - [BAR usernames](README.md#bar-username) are optional, self-reported account settings. They are non-unique and confer no permissions or match ownership. The [public importer](server/src/bar/public.ts) caches a private, ID-pinned profile in the accounts database. Only the owner sees combined history. [Skill balancing](README.md#skill-balancing) reads cached ratings without making network calls during lobby commands.
-- [Account-linked agents](docs/AGENT_ACCESS.md) use scoped credentials checked against current account permissions.
+- [Account-linked agents](docs/AGENT_ACCESS.md) use scoped credentials checked against current account permissions. See the [CLI and MCP reference](docs/CLI.md) for all `wr` commands, multi-agent `XDG_CONFIG_HOME` isolation and MCP tool schemas.
 - [Monitoring and recovery](docs/RESILIENCE.md) adds admin policies, configuration snapshots and a prewarmed lobby handoff. Upgrade the separate release controller too.
 - [Waiting room recovery](docs/INDEPENDENT_GAMES.md) checkpoints sessions and room state alongside independent games.
 
@@ -55,6 +55,7 @@ Keep feature details with their implementation guides. Update this index when a 
 ## Key Documents
 
 - [Architecture and local checks](docs/ARCHITECTURE.md) covers the shared mode registry, room changes, match launch and generated game content.
+- **CLI & MCP Reference (`wr`):** `docs/CLI.md` (and [Account-linked agents](docs/AGENT_ACCESS.md))
 - **Quickstart ("How to Run With Friends"):** `README.md`
 - **Match Telemetry, Error Review & Debugging Guide (For Agents):** `docs/MATCH_TELEMETRY_AND_DEBUGGING_GUIDE.md`
 - **Unraid Deployment & Container Update Guide:** `docs/UNRAID_DEPLOY.md`

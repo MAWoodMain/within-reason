@@ -2,17 +2,61 @@
 
 Each installation belongs to the account that approves it in the browser. The effective permissions are the intersection of the account's current roles, the original approval and any narrower administrator restrictions. Hosting and administration are independent. Removing a role removes grants that depended on it. Granting a role later requires fresh browser approval for additional capabilities.
 
+For every `wr` subcommand, flag, scope and MCP tool schema, see the [CLI and MCP reference](CLI.md).
+
 ## Sign in
 
-Run `wr auth login` on a configured machine. For a new installation use Node.js 22 or later and run `node scripts/wr.mjs auth login --server https://play.example.com` with your actual site. To install on Linux, copy scripts/wr.mjs to ~/.local/bin/wr with mode 0755 and put the public site origin in ~/.config/within-reason/cli/server. The CLI respects XDG_CONFIG_HOME. The optional --name flag replaces the default workstation name. Use --no-browser for a remote terminal.
+Run `wr auth login` on a configured machine. For a new installation use Node.js 22 or later and run `node scripts/wr.mjs auth login --server https://play.example.com` with your actual site. To install on Linux, copy `scripts/wr.mjs` to `~/.local/bin/wr` with mode `0755` and put the public site origin in `~/.config/within-reason/cli/server`. The CLI respects `XDG_CONFIG_HOME`. The optional `--name` flag replaces the default workstation name. Use `--no-browser` for a remote terminal.
 
-1. The CLI opens /cli. Sign in with your usual player account. Enter the short code **only from the terminal you started**. A device name is a label supplied by the requester.
-2. Review the permissions, choose 1, 7 or 30 days and approve. Keep only the permissions you need. The CLI saves its credential in a private session.json file. Never paste the file into a chat or commit it.
+1. The CLI opens `/cli`. Sign in with your usual player account and accept any active [privacy notice](PRIVACY_NOTICES.md). Unacknowledged notices block pairing approval and return HTTP `428` on agent and monitor requests. Enter the short code **only from the terminal you started**. A device name is a label supplied by the requester.
+2. Review the permissions, choose 1, 7 or 30 days and approve. Keep only the permissions you need. The CLI saves its credential in a private `session.json` file (mode `0600`). Never paste the file into a chat or commit it.
 3. Use `wr auth status` to see your roles and active scopes. Use `wr auth logout` to disconnect. Account → Manage CLI access lists and revokes your installations.
+
+## Dedicated agent accounts and MCP
+
+When setting up a dedicated account for an automated agent—or running multiple agent installations alongside a personal CLI on the same workstation—follow this order so you do not have to re-pair:
+
+1. **Register the agent's account and accept notices.** Sign up on the site with the agent's dedicated email address and acknowledge any active [privacy notice](PRIVACY_NOTICES.md) (including the adult declaration when enabled on the server).
+2. **Grant account roles before pairing.** Have an existing administrator open `/admin/accounts` and enable **Admin** (and **Can host** if the agent should create presets). Capabilities tied to roles granted *after* pairing cannot be used until the installation pairs again.
+3. **Create an isolated `XDG_CONFIG_HOME` directory.** Give each agent its own config root so its `session.json` stays separate from `~/.config/within-reason/cli/session.json`:
+
+   ```sh
+   mkdir -p -m 700 ~/.config/within-reason/my-agent/within-reason/cli
+   printf 'https://play.example.com\n' > ~/.config/within-reason/my-agent/within-reason/cli/server
+   ```
+
+4. **Pair as the dedicated account.** Run `wr auth login` with that `XDG_CONFIG_HOME`, sign in as the agent account at `/cli`, and approve only the required scopes:
+
+   ```sh
+   XDG_CONFIG_HOME="$HOME/.config/within-reason/my-agent" \
+     ~/.local/bin/wr auth login --name MyAgent --no-browser
+   XDG_CONFIG_HOME="$HOME/.config/within-reason/my-agent" \
+     ~/.local/bin/wr auth status --json
+   ```
+
+5. **Configure MCP and optional notifications.** Point the agent's MCP client at the absolute `wr` executable and pass the same `XDG_CONFIG_HOME` in `env`:
+
+   ```json
+   {
+     "mcpServers": {
+       "within-reason": {
+         "command": "/home/user/.local/bin/wr",
+         "args": ["mcp"],
+         "env": {
+           "XDG_CONFIG_HOME": "/home/user/.config/within-reason/my-agent"
+         }
+       }
+     }
+   }
+   ```
+
+   **MCP prerequisites:** `wr mcp` calls `GET /api/v1/monitor/automation` during `tools/list`, so MCP requires an **Admin** account with `health.read`, `history.read` and `events.read` approved, plus the **MCP** toggle enabled under `/admin/integrations`. Verify with `XDG_CONFIG_HOME=... wr integrations --json`, and optionally opt the agent's mailbox into alerts or reports via `wr notifications subscribe` (see [Operations notifications](NOTIFICATIONS.md)).
 
 ### Commands
 
-Use [independent diagnostics](MONITOR.md) with `wr monitor`, `wr logs` and `wr incidents`. Administrators must explicitly approve `monitor.manage` at pairing to change thresholds or acknowledge incidents. Existing grants remain unchanged.
+See [CLI and MCP reference](CLI.md#command-reference) for all flags, scopes and examples. Quick highlights:
+
+- Use [independent diagnostics](MONITOR.md) with `wr monitor`, `wr logs` and `wr incidents`. Administrators must explicitly approve `monitor.manage` at pairing to change thresholds or acknowledge incidents. Existing grants remain unchanged.
 
 - [Live director](LIVE_DIRECTOR.md) uses separate admin grants for wave observations and tuning. Use `wr director list` to inspect wave pressure. With director.manage, `voteeasy` and `votetough` share one operator vote per active adaptive wave. Pair again to add these permissions to an existing installation.
 - `wr rooms`, `wr presets` and, with explicit host approval, `wr presets create FILE.json`.

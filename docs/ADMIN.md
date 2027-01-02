@@ -10,7 +10,7 @@ Open **Admin portal** from the room browser. Use the navigation rail or the Brow
 | Recovery | /admin/monitoring and /admin/backups for [alerts and recovery](RESILIENCE.md) |
 | Diagnostics | /admin/diagnostics, /admin/logs and /admin/incidents for [independent service health](MONITOR.md) |
 | Access | /admin/accounts and /admin/privacy on account-enabled servers |
-| Agents | /admin/agents, /admin/agents/permissions and /admin/audit for [linked installations](AGENT_ACCESS.md) |
+| Agents | /admin/agents, /admin/agents/permissions and /admin/audit for [linked installations](AGENT_ACCESS.md) and the [CLI & MCP reference](CLI.md) |
 | Automation | [Diagnostics, recovery rules, history, approvals and MCP](AUTOMATION.md) |
 | Notifications | [Inbox, email subscriptions and health reports](NOTIFICATIONS.md) |
 | Development | [Private issues, release comparisons and GitHub review](DEVELOPMENT_FEEDBACK.md) |

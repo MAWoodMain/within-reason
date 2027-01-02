@@ -48,13 +48,13 @@ Execution submits an eligible backup or lobby proposal. A separate account appro
 
 ## MCP
 
-Configure a local client with the installed executable after running wr auth login. Use an absolute executable path if your client lacks the shell PATH. No public port or additional secret is required.
+Configure a local client with the installed executable after running `wr auth login`. Use an absolute executable path if your client lacks the shell `PATH`. When isolating a dedicated agent account on the same workstation, pass its `XDG_CONFIG_HOME` in `env` (see [Dedicated agent accounts and MCP](AGENT_ACCESS.md#dedicated-agent-accounts-and-mcp)). No public port or additional secret is required.
 
 ```json
 {"mcpServers":{"within-reason":{"command":"wr","args":["mcp"]}}}
 ```
 
-The [stdio adapter](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) exposes fixed tools for service health, diagnostics, incidents, logs, releases, planning, requests, spare capacity, acknowledgement and stop. It needs events.read, history.read and health.read. It checks the installation and adapter switch on each call. It cannot approve requests or resume automation. The switch does not revoke an installation or disable ordinary CLI use. Restrict or revoke linked devices separately.
+The [stdio adapter](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) exposes fixed tools for service health, diagnostics, incidents, logs, backups, notifications, development feedback, releases, planning, requests, live director, spare capacity, acknowledgement and emergency stop (see the full tool list in [CLI and MCP reference](CLI.md#exposed-mcp-tools-27)). Because `tools/list` queries the monitor automation endpoint, MCP requires an **Admin** account with `events.read`, `history.read` and `health.read` approved at pairing, plus the **MCP** switch enabled at `/admin/integrations`. It checks the installation and adapter switch on each call. It cannot approve requests or resume automation. The switch does not revoke an installation or disable ordinary CLI use. Restrict or revoke linked devices separately.
 
 ## Installation and Phase 7D
 
