@@ -50,6 +50,14 @@ The server archives available match files (`/data/match-archive/<matchId>/`, 10 
   ```
 - **Never print or log `WITHIN_REASON_ADMIN_TOKEN`, `WITHIN_REASON_HOST_SECRET` or either diagnostic credential.**
 
+## Operations CLI & MCP (`wr`)
+
+> **Read [`docs/CLI.md`](docs/CLI.md) and [`docs/AGENT_ACCESS.md`](docs/AGENT_ACCESS.md) before using `wr` or MCP operational tools.**
+
+- Prefer the configured `within-reason` MCP server tools for supported health, monitor, logs, incidents, diagnostics, backups, releases, automation, scaling, live director, notifications, and development feedback operations.
+- When running `wr` (`scripts/wr.mjs`) directly in a shell, use your own agent's dedicated `XDG_CONFIG_HOME` directory rather than sharing or overwriting another account's `session.json`. Never print or commit `session.json`.
+- Include a clear 1–500 character plain-text approval note (what changes, why, and expected player impact) on deploy, rollback, and maintenance proposals. Keep `wr` separate from restricted match-review and campaign-replay workflows.
+
 ---
 
 ## Adding a playable faction?
@@ -151,6 +159,7 @@ The home page **What's New** panel combines [CHANGELOG.md](CHANGELOG.md) with [i
 | `web/src/features/lobby/settings/CustomUnitsPanel.ts` | Custom Units Manager, faction toggles and per-unit options |
 | `web/src/components/AdminPortal.ts` | `/admin` (`#admin`) Match Archive & Telemetry Portal UI |
 | `web/src/components/PostGameInterview.ts` | Optional, dismissible post-game lobby feedback card |
+| `scripts/wr.mjs` | Account-linked operations CLI (`wr`) and local stdio MCP server (`wr mcp`). See [CLI & MCP reference](docs/CLI.md) and [Account-linked agents](docs/AGENT_ACCESS.md). |
 | `scripts/fetch-match-report.mjs` | Zero-popup Bearer-token CLI for restricted diagnostics (`npm run fetch:matches`) |
 | `scripts/validate-custom-units.mjs` | Zero-BAR-required static + `.sdz` validator (`npm run validate:units`) |
 | `scripts/verify-unit-engine.mjs` | Isolated headless Recoil smoke verifier (`npm run verify:unit -- <id>`) |
