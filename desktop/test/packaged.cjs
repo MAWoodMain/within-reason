@@ -134,8 +134,8 @@ async function smoke() {
     await page.click('#advancedServer summary');
     await page.click('#selectedServer');
     await page.waitForFunction(() => !document.querySelector('#selectedServer').disabled);
-    assert.equal(await app.evaluate(({ BrowserWindow }) =>
-      new URL(BrowserWindow.getAllWindows()[0].contentView.children[0].webContents.getURL()).origin), origin);
+    assert.equal(await main.evaluate(win =>
+      new URL(win.contentView.children[0].webContents.getURL()).origin), origin);
     await app.close();
     app = null;
     await new Promise(resolve => server.close(resolve));
