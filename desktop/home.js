@@ -395,8 +395,10 @@ async function connect(button, server) {
   button.textContent = 'Connecting…';
   controls();
   notice('');
-  try { await api.connect(server); }
-  catch (error) { failure(error); }
+  try {
+    await api.connect(server);
+    $('advancedServer').open = false;
+  } catch (error) { failure(error); }
   finally {
     connecting = false;
     button.textContent = label;

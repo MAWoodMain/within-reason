@@ -63,7 +63,7 @@ async function testUpgrade() {
           APPIMAGE_EXTRACT_AND_RUN:'1', NODE_EXTRA_CA_CERTS:cert, WITHIN_REASON_BAR_DIR:root}});
       const home = await client.firstWindow();
       await home.waitForSelector('#selectedServer:visible');
-      assert.equal(await home.innerText('#selectedServer'), 'Use official server');
+      assert.equal(await home.textContent('#selectedServer'), 'Use official server');
       assert.equal(await home.isVisible('#origin'), false);
       const opened = client.waitForEvent('window',{timeout:10000});
       await home.click('#settings');

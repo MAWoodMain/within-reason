@@ -69,7 +69,7 @@ async function smoke() {
     assert.equal(await page.isVisible('#origin'), !defaults.configured);
     assert.equal(await page.isVisible('#selectedServer'), defaults.configured);
     if (defaults.configured) {
-      assert.equal(await page.innerText('#selectedServer'), defaults.official ? 'Use official server' : 'Use default server');
+      assert.equal(await page.textContent('#selectedServer'), defaults.official ? 'Use official server' : 'Use default server');
       await page.click('#advancedServer summary');
     }
     await page.fill('#origin', 'http://bad.example');
@@ -123,7 +123,7 @@ async function smoke() {
     await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items[0].submenu.items[0].click());
     await page.waitForFunction(value => document.querySelector('#serverHost').textContent === value, new URL(origin).host);
     assert.equal(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 2);
-    assert.equal(await page.innerText('#selectedServer'), 'Connect to selected server');
+    assert.equal(await page.textContent('#selectedServer'), 'Connect to selected server');
     assert.equal(await page.isVisible('#origin'), false);
     assert.equal(await page.isVisible('#restoreServer'), false);
     await page.click('#advancedServer summary');
@@ -146,7 +146,7 @@ async function smoke() {
     });
     const offline = await app.firstWindow();
     await offline.waitForSelector('#notice:not([hidden])');
-    assert.equal(await offline.innerText('#selectedServer'), 'Connect to selected server');
+    assert.equal(await offline.textContent('#selectedServer'), 'Connect to selected server');
     assert.equal(await offline.innerText('#serverHost'), new URL(origin).host);
     assert.equal(await offline.isVisible('#origin'), false);
     assert.match(await offline.innerText('#notice'), /play offline/);

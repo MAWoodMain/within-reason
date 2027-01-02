@@ -95,7 +95,7 @@ try {
   app = await launch();
   const signedOutHome = await app.firstWindow();
   await signedOutHome.waitForSelector('#selectedServer:visible');
-  assert.equal(await signedOutHome.innerText('#selectedServer'), 'Connect to selected server');
+  assert.equal(await signedOutHome.textContent('#selectedServer'), 'Connect to selected server');
   assert.equal(await signedOutHome.innerText('#serverHost'), '127.0.0.1:' + server.server.address().port);
   assert.equal(await signedOutHome.isVisible('#restoreServer'), false);
   await waitFor('!!document.querySelector("input[type=email]")');
