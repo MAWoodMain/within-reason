@@ -89,6 +89,8 @@
 .with-desktop .account-panel { border-top: 1px solid var(--border); }
 .desktop-offer {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   width: 100%;
   gap: 1.25rem;
   border-top: 3px solid var(--accent);
@@ -124,7 +126,10 @@
   font-size: 0.85rem;
   font-weight: 500;
 }
+.desktop-intro, .desktop-actions, .desktop-trust { min-width: 0; }
+.desktop-intro { overflow-wrap: anywhere; }
 .desktop-linux-cmd {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -133,10 +138,14 @@
 }
 .desktop-linux-cmd .cli-pre {
   flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
   margin: 0;
 }
+.desktop-linux-cmd .btn { flex-shrink: 0; }
 .desktop-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-.desktop-actions .btn { flex: 1 1 auto; flex-direction: column; gap: .22rem; min-height: 58px; padding: .7rem 1rem; }
+.desktop-actions .btn { flex: 1 1 12rem; min-width: 0; flex-direction: column; gap: .22rem; min-height: 58px; padding: .7rem 1rem; text-align: center; }
 .desktop-file-size { font: 500 .77rem/1.2 var(--font-mono); text-transform: none; letter-spacing: 0; }
 .desktop-note { font-size: .84rem; }
 .desktop-compact { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 1rem 1.2rem; }
